@@ -15,6 +15,11 @@ All notable changes to CC Status Light. Format follows
   a burst shows up fast and going idle relaxes it just as fast. Readout only — it
   never tints the gauge or fires callbacks. Rides the existing usage refresh; no
   extra network or Keychain access.
+- **Per-chat burn index.** Expand a session to see how hard it's burning the
+  shared pool right now, as its **share of combined activity** (e.g. *"82% of
+  active · ~98k/min"*), from the transcript's own token usage weighted by real
+  cost. A relative, diagnostic signal — never a per-chat plan-% or cost. See
+  `docs/burn-rate.md`.
 
 ## [0.6.2] — 2026-10-19
 
