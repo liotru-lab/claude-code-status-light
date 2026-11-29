@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Stage privacy-safe synthetic sessions for screenshots, then restore.
+
+    python3 scratchpad/stage-demo.py            # stage demo sessions
+    python3 scratchpad/stage-demo.py --restore  # put your real sessions back
+
+Moves your real markers aside, writes synthetic markers + transcripts (fake
+names/paths only — never real projects), so the window shows a clean demo with
+burn chips. `--restore` deletes the demo and restores your real markers.
+NOTE: run this yourself (e.g. `! python3 …`) so the assistant's own hooks don't
+re-add a real session mid-capture. Capture, then restore.
+"""
+import json, os, sys, time, uuid, shutil, datetime as dt
+
+HOME = os.path.expanduser("~")
+STATE = f"{HOME}/Library/Application Support/CCStatusLight/state"
+BACKUP = f"{HOME}/Library/Application Support/CCStatusLight/state-realbackup"
+PROJ = f"{HOME}/.claude/projects/-ccsl-demo"
+NOW = dt.datetime.now(dt.timezone.utc)
+
+def iso(sec_ago=0):
+    return (NOW - dt.timedelta(seconds=sec_ago)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+
+def asst(sec_ago, model="claude-opus-4-8", out=0, cr=188000, cc=1200, inp=4,
+         stop="end_turn", tools=None, branch="main", mode="default"):
+    msg = {"model": model, "stop_reason": stop,
+           "usage": {"input_tokens": inp, "cache_creation_input_tokens": cc,
+                     "cache_read_input_tokens": cr, "output_tokens": out,
+                     "output_tokens_details": {"thinking_tokens": out // 3}},
+           "content": [{"type": "text", "text": "…"}] +
+                      [{"type": "tool_use", "name": n, "id": i, "input": {}} for n, i in (tools or [])]}
+    return {"type": "assistant", "isSidechain": False, "isMeta": False,
+            "timestamp": iso(sec_ago), "uuid": str(uuid.uuid4()),
+            "gitBranch": branch, "permissionMode": mode, "message": msg}
+
+def user_prompt(sec_ago, text="…"):
+    return {"type": "user", "isSidechain": False, "isMeta": False,
+            "timestamp": iso(sec_ago), "uuid": str(uuid.uuid4()), "promptId": str(uuid.uuid4()),
+            "message": {"role": "user", "content": text}}
+
+# name, cwd, branch, mode, [transcript lines], marker extra (waiting_since)
+DEMOS = [
+    ("Refactor auth module", "~/Projects/acme-web", "feature/oauth", "acceptEdits",
+     [asst(500, out=9000), asst(120, out=14000, stop="tool_use",
+           tools=[("Edit", "t1")], branch="feature/oauth", mode="acceptEdits")], None),
+
+    ("Migrate to Postgres", "~/Projects/acme-api", "main", "default",
+     [asst(600, out=4000, stop="tool_use", tools=[("Agent", "a1"), ("Agent", "a2")]),
+      asst(90, out=6000, stop="tool_use", tools=[("Bash", "b1")])], None),
+
+    ("Generate release notes", "~/Projects/acme-cli", "main", "plan",
+     [asst(400, out=1500), user_prompt(60)], None),
+
+    ("Review pull request", "~/Projects/acme-infra", "main", "default",
+     [asst(2400, out=2000, stop="tool_use",
+           tools=[("AskUserQuestion", "q1")])], 300),  # waiting; old burn → no chip
+
+    ("Fix flaky tests", "~/Projects/acme-ci", "main", "default",
+     [asst(5400, out=3000, stop="end_turn")], None),   # idle (old, no recent burn)
+
+    ("Update onboarding docs", "~/Projects/acme-docs", "main", "acceptEdits",
+     [asst(7200, out=2000, stop="end_turn")], None),   # idle
+]
+
+def stage():
+    os.makedirs(STATE, exist_ok=True)
+    if not os.path.isdir(BACKUP):
+        os.makedirs(BACKUP)
+        moved = 0
+        for f in os.listdir(STATE):
+            if f.endswith(".json"):
+                shutil.move(f"{STATE}/{f}", f"{BACKUP}/{f}"); moved += 1
+        print(f"backed up {moved} real marker(s) → state-realbackup/")
+    else:
+        print("backup already exists — leaving it; clearing current markers")
+        for f in os.listdir(STATE):
+            if f.endswith(".json"): os.remove(f"{STATE}/{f}")
+    os.makedirs(PROJ, exist_ok=True)
+    for name, cwd, branch, mode, lines, waiting in DEMOS:
+        sid = str(uuid.uuid4())
+        tp = f"{PROJ}/{sid}.jsonl"
+        with open(tp, "w") as fh:
+            fh.write(json.dumps({"type": "ai-title", "aiTitle": name}) + "\n")
+            for ln in lines:
+                fh.write(json.dumps(ln) + "\n")
+        marker = {"session_id": sid, "transcript_path": tp,
+                  "cwd": os.path.expanduser(cwd), "pid": 1,
+                  "state": "working", "event": "PostToolUse",
+                  "timestamp": NOW.strftime("%Y-%m-%dT%H:%M:%SZ")}
+        if waiting is not None:
+            marker["waiting_since"] = (NOW - dt.timedelta(seconds=waiting)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        with open(f"{STATE}/{sid}.json", "w") as fh:
+            json.dump(marker, fh)
+    print(f"staged {len(DEMOS)} synthetic sessions. Open the window to capture.")
+    print("when done:  python3 scratchpad/stage-demo.py --restore")
+
+def restore():
+    for f in os.listdir(STATE):
+        if f.endswith(".json"): os.remove(f"{STATE}/{f}")
+    shutil.rmtree(PROJ, ignore_errors=True)
+    if os.path.isdir(BACKUP):
+        n = 0
+        for f in os.listdir(BACKUP):
+            shutil.move(f"{BACKUP}/{f}", f"{STATE}/{f}"); n += 1
+        os.rmdir(BACKUP)
+        print(f"restored {n} real marker(s); demo removed.")
+    else:
+        print("no backup found; demo markers removed.")
+
+if __name__ == "__main__":
+    restore() if "--restore" in sys.argv else stage()
