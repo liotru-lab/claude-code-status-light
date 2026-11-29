@@ -323,6 +323,19 @@ final class UsageStore: ObservableObject {
                         } else {
                             self.offList = nil
                         }
+                        #if DEBUG
+                        // Dev-only: `defaults write com.liotru-lab.claude-code-status-light
+                        // debugForceOffList -float 4` forces a synthetic residual so the
+                        // off-list line can be seen without real desktop/web burn. Never
+                        // compiled into a Release/notarized build.
+                        let forced = UserDefaults.standard.object(forKey: "debugForceOffList") as? Double
+                        if let v = forced, v > 0 {
+                            let acct = max(self.burnTracker.recentRatePerHour() ?? v, v)
+                            self.offList = OffListEstimate(accountPerHour: acct,
+                                                           explainedPerHour: max(0, acct - v),
+                                                           residualPerHour: v)
+                        }
+                        #endif
                     }
                 } else {
                     self.lastError = failure

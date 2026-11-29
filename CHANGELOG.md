@@ -22,8 +22,8 @@ All notable changes to CC Status Light. Format follows
   heavier burners. A relative, diagnostic signal — never a per-chat plan-% or
   cost. See `docs/burn-rate.md`.
 - **Off-list usage estimate.** Because the plan pool is shared with the Claude
-  desktop/web apps — which this tool can't see — the usage panel now estimates how
-  much of the current burn is **off-list**: *"≈4%/h off-list (desktop/web)"*. It
+  desktop/web apps — which this tool can't see — the burn line now shows how much
+  of the rate is **off-list**, inline in parentheses: *"9%/h (4%/h off-list)"*. It
   calibrates listed-session burn against the account rate over time and shows the
   remainder; conservative and clearly an estimate, hidden until it has enough data
   and only when the residual is meaningful.

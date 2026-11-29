@@ -119,12 +119,14 @@ explained %/h = k × Σ effPerMin(listed)          (clamped ≤ account)
 residual  %/h = account %/h − explained          (floored at 0)
               = off-list (desktop / web / other)
 ```
-Shown in the usage popover under the account burn line
-(`OffListLine`), e.g. `🖥 ≈4%/h off-list (desktop/web)`, with the full split
+Shown **inline on the account burn line** as a parenthetical (`BurnRateLine`),
+e.g. `↗ 9%/h (4%/h off-list) · ~36% by reset` — the rate is the whole pool, the
+parenthetical is the part that isn't the listed sessions — with the full split
 (`account = explained + residual`) in its tooltip. Only shown when the residual is
-≥ 0.5%/h; hidden otherwise (CC-only use → no residual, which is correct). The `≈`
-marks it an estimate. Verify headlessly:
-`--burn --cal-file <pairs.json> --eff <Σeff/min>`.
+≥ 0.5%/h; hidden otherwise (CC-only use → no residual, which is correct). Verify
+headlessly: `--burn --cal-file <pairs.json> --eff <Σeff/min>`. A DEBUG-only
+`debugForceOffList` UserDefaults value injects a synthetic residual for visual
+testing (never compiled into Release).
 
 **Known limitation:** if desktop is *always* on at some baseline, no sample is
 desktop-free, so `k` is slightly high and the residual slightly low. The lower

@@ -358,10 +358,7 @@ struct UsageView: View {
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
                         if limit.group == "session" {
-                            BurnRateLine(outlook: usage.burnOutlook)
-                            if let off = usage.offList, off.residualPerHour >= 0.5 {
-                                OffListLine(estimate: off)
-                            }
+                            BurnRateLine(outlook: usage.burnOutlook, offList: usage.offList)
                         }
                     }
                 }
@@ -399,6 +396,9 @@ struct UsageView: View {
 /// window *now* and whether, at that rate, you'd hit the cap before it resets.
 struct BurnRateLine: View {
     let outlook: BurnOutlook
+    /// Off-list split of the account burn; its residual is shown inline as a
+    /// parenthetical on the rate — but only when it's a meaningful amount.
+    var offList: OffListEstimate? = nil
 
     var body: some View {
         HStack(spacing: 4) {
@@ -406,6 +406,7 @@ struct BurnRateLine: View {
             Text(text).font(.caption2)
         }
         .foregroundStyle(tint)
+        .help(helpText)
     }
 
     private static func rate(_ r: Double) -> String {
@@ -418,6 +419,21 @@ struct BurnRateLine: View {
         return rem == 0 ? "\(h)h" : "\(h)h\(rem)m"
     }
 
+    /// " (3%/h off-list)" appended to the total rate — only when the residual is
+    /// effective (≥ 0.5%/h). The rate itself is the whole account pool, so this
+    /// says how much of it isn't the listed Code sessions.
+    private var offListSuffix: String {
+        guard let off = offList, off.residualPerHour >= 0.5 else { return "" }
+        return " (\(Self.rate(off.residualPerHour)) off-list)"
+    }
+
+    private var helpText: String {
+        guard let off = offList, off.residualPerHour >= 0.5 else { return "" }
+        return String(format: "Of the account's ~%@ burn, listed Code sessions explain ~%@; the rest (~%@) is estimated to be other surfaces (desktop, web) this app can't see.",
+                      Self.rate(off.accountPerHour), Self.rate(off.explainedPerHour),
+                      Self.rate(off.residualPerHour))
+    }
+
     private var text: String {
         switch outlook {
         case .measuring:
@@ -425,10 +441,10 @@ struct BurnRateLine: View {
         case .steady:
             return "Steady — lasts past reset"
         case .safe(let r, let proj):
-            return "\(Self.rate(r)) · ~\(proj)% by reset"
+            return "\(Self.rate(r))\(offListSuffix) · ~\(proj)% by reset"
         case .warning(let r, let emptyAt, let before):
             let t = emptyAt.formatted(.dateTime.hour().minute())
-            return "\(Self.rate(r)) · empty ~\(t) (\(Self.dur(before)) before reset)"
+            return "\(Self.rate(r))\(offListSuffix) · empty ~\(t) (\(Self.dur(before)) before reset)"
         case .exhausted:
             return "Limit reached"
         }
@@ -450,27 +466,6 @@ struct BurnRateLine: View {
         default:                   return .secondary
         }
     }
-}
-
-/// The share of the account burn that *isn't* explained by listed CC sessions —
-/// the invisible desktop/web/other usage, as an estimated residual. Only shown
-/// when it's meaningfully above zero.
-struct OffListLine: View {
-    let estimate: OffListEstimate
-
-    var body: some View {
-        HStack(spacing: 4) {
-            Text("≈\(Self.pph(estimate.residualPerHour))")
-            Spacer()
-            Text("off-list").foregroundStyle(.secondary)
-        }
-        .font(.caption2)
-        .foregroundStyle(.secondary)
-        .help(String(format: "Of the account's ~%@ burn, listed Code sessions explain ~%@; the rest is estimated to be other surfaces (desktop, web) this app can't see.",
-                     Self.pph(estimate.accountPerHour), Self.pph(estimate.explainedPerHour)))
-    }
-
-    static func pph(_ v: Double) -> String { v < 1 ? "<1%/h" : "\(Int(v.rounded()))%/h" }
 }
 
 /// Shown when the gauge is tapped while usage is off — an honest heads-up about
