@@ -50,6 +50,21 @@ final class UsageStore: ObservableObject {
     /// with ↻, or a session becoming active, refreshes them.
     @Published private(set) var isPaused = false
 
+    /// Recent-rate projection for the session (5-hour) window. Readout only — it
+    /// never tints the gauge or fires callbacks. `.measuring` until enough samples.
+    @Published private(set) var burnOutlook: BurnOutlook = .measuring
+    private var burnTracker = BurnRateTracker()
+
+    /// How much of the account burn is off-list (desktop/web) vs explained by the
+    /// listed CC sessions. An estimate; nil until calibrated or when idle.
+    @Published private(set) var offList: OffListEstimate?
+    private var offListCalibrator = OffListCalibrator()
+    /// Combined weighted burn of all live listed sessions, fed from the app.
+    private var latestListedBurn: Double = 0
+
+    /// Called from the app with the summed eff-tokens/min across live sessions.
+    func noteListedBurn(_ effPerMin: Double) { latestListedBurn = effPerMin }
+
     @Published var enabled: Bool {
         didSet {
             UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
@@ -292,6 +307,36 @@ final class UsageStore: ObservableObject {
                     self.isPaused = false
                     self.keychainDenied = false
                     self.backoffUntil = nil
+                    // Feed the session bar into the burn-rate history and refresh
+                    // the recent-rate projection (readout only).
+                    if let s = limits.first(where: { $0.group == "session" }) {
+                        self.burnTracker.record(percent: s.percent, resetsAt: s.resetsAt)
+                        self.burnOutlook = self.burnTracker.outlook(
+                            currentPercent: s.percent, resetsAt: s.resetsAt)
+                        // Off-list residual: calibrate listed CC burn against the
+                        // account %/h, then split out the invisible desktop/web part.
+                        if let acct = self.burnTracker.recentRatePerHour(), acct > 0 {
+                            self.offListCalibrator.record(
+                                effPerMin: self.latestListedBurn, accountPerHour: acct)
+                            self.offList = self.offListCalibrator.estimate(
+                                effPerMin: self.latestListedBurn, accountPerHour: acct)
+                        } else {
+                            self.offList = nil
+                        }
+                        #if DEBUG
+                        // Dev-only: `defaults write com.liotru-lab.claude-code-status-light
+                        // debugForceOffList -float 4` forces a synthetic residual so the
+                        // off-list line can be seen without real desktop/web burn. Never
+                        // compiled into a Release/notarized build.
+                        let forced = UserDefaults.standard.object(forKey: "debugForceOffList") as? Double
+                        if let v = forced, v > 0 {
+                            let acct = max(self.burnTracker.recentRatePerHour() ?? v, v)
+                            self.offList = OffListEstimate(accountPerHour: acct,
+                                                           explainedPerHour: max(0, acct - v),
+                                                           residualPerHour: v)
+                        }
+                        #endif
+                    }
                 } else {
                     self.lastError = failure
                 }

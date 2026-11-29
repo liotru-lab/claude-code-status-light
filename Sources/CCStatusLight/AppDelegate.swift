@@ -73,6 +73,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     // in-context rather than out of the blue.
                     let active = sessions.contains { $0.live && $0.state != .idle && $0.state != .ended }
                     self?.usageStore.noteSessionsActive(active)
+                    // Combined listed-session burn feeds the off-list residual.
+                    let listedBurn = sessions.filter { $0.live }
+                        .compactMap { $0.detail?.burnPerMin }.reduce(0, +)
+                    self?.usageStore.noteListedBurn(listedBurn)
                 }
             }
             .store(in: &cancellables)

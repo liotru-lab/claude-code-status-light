@@ -4,6 +4,30 @@ All notable changes to CC Status Light. Format follows
 [Keep a Changelog](https://keepachangelog.com/); this project uses
 [semantic-ish versioning](https://semver.org/) (minor = features, patch = fixes).
 
+## [0.7.0] — 2026-11-29
+
+### Added
+- **Burn-rate projection.** Under the session bar, the usage panel now shows how
+  fast you're spending the 5-hour window **right now** and whether — at that pace —
+  you'd hit the cap **before or after** it resets (e.g. *"34%/h · empty ~14:30
+  (1h before reset)"* or *"steady — lasts past reset"*). The rate is a **recent**
+  trailing-window slope (default 30 min, configurable), not the window average, so
+  a burst shows up fast and going idle relaxes it just as fast. Readout only — it
+  never tints the gauge or fires callbacks. Rides the existing usage refresh; no
+  extra network or Keychain access.
+- **Per-chat burn index.** Expand a session to see how hard it's burning the
+  shared pool right now, as its **share of combined activity** (e.g. *"82% of
+  active · ~98k/min"*), from the transcript's own token usage weighted by real
+  cost. A compact 🔥 share chip also sits in the row itself, tinted for the
+  heavier burners. A relative, diagnostic signal — never a per-chat plan-% or
+  cost. See `docs/burn-rate.md`.
+- **Off-list usage estimate.** Because the plan pool is shared with the Claude
+  desktop/web apps — which this tool can't see — the burn line now shows how much
+  of the rate is **off-list**, inline in parentheses: *"9%/h (4%/h off-list)"*. It
+  calibrates listed-session burn against the account rate over time and shows the
+  remainder; conservative and clearly an estimate, hidden until it has enough data
+  and only when the residual is meaningful.
+
 ## [0.6.2] — 2026-10-19
 
 ### Fixed

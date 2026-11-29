@@ -35,6 +35,7 @@ struct ContentView: View {
                 List(store.sessions) { session in
                     SessionRow(session: session,
                                isExpanded: expandedBinding(session.id),
+                               shareOfActive: burnShare(session),
                                onRefresh: { store.refresh() })
                         .contextMenu {
                             Button("Remove from List") { store.remove(session.id) }
@@ -136,6 +137,16 @@ struct ContentView: View {
             get: { expanded.contains(id) },
             set: { on in if on { expanded.insert(id) } else { expanded.remove(id) } }
         )
+    }
+
+    /// This session's share of the combined burn across all live sessions — nil
+    /// when it (or the pool) isn't burning. Relative to *listed* CC sessions only;
+    /// desktop/web usage is invisible here (surfaced as a residual in Stage B).
+    private func burnShare(_ s: Session) -> Double? {
+        guard let b = s.detail?.burnPerMin, b > 0 else { return nil }
+        let total = store.sessions.filter { $0.live }
+            .compactMap { $0.detail?.burnPerMin }.reduce(0, +)
+        return total > 0 ? b / total : nil
     }
 
     @ViewBuilder
@@ -346,6 +357,9 @@ struct UsageView: View {
                             Text("Resets \(reset, format: resetFormat(reset))")
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
+                        if limit.group == "session" {
+                            BurnRateLine(outlook: usage.burnOutlook, offList: usage.offList)
+                        }
                     }
                 }
                 HStack(spacing: 4) {
@@ -375,6 +389,82 @@ struct UsageView: View {
         return sameDay
             ? .dateTime.hour().minute()
             : .dateTime.weekday(.abbreviated).hour().minute()
+    }
+}
+
+/// The recent-rate projection under the session bar: how fast you're burning the
+/// window *now* and whether, at that rate, you'd hit the cap before it resets.
+struct BurnRateLine: View {
+    let outlook: BurnOutlook
+    /// Off-list split of the account burn; its residual is shown inline as a
+    /// parenthetical on the rate — but only when it's a meaningful amount.
+    var offList: OffListEstimate? = nil
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.caption2)
+            Text(text).font(.caption2)
+        }
+        .foregroundStyle(tint)
+        .help(helpText)
+    }
+
+    private static func rate(_ r: Double) -> String {
+        r < 1 ? "<1%/h" : "\(Int(r.rounded()))%/h"
+    }
+    private static func dur(_ t: TimeInterval) -> String {
+        let m = Int((t / 60).rounded())
+        if m < 60 { return "\(m)m" }
+        let h = m / 60, rem = m % 60
+        return rem == 0 ? "\(h)h" : "\(h)h\(rem)m"
+    }
+
+    /// " (3%/h off-list)" appended to the total rate — only when the residual is
+    /// effective (≥ 0.5%/h). The rate itself is the whole account pool, so this
+    /// says how much of it isn't the listed Code sessions.
+    private var offListSuffix: String {
+        guard let off = offList, off.residualPerHour >= 0.5 else { return "" }
+        return " (\(Self.rate(off.residualPerHour)) off-list)"
+    }
+
+    private var helpText: String {
+        guard let off = offList, off.residualPerHour >= 0.5 else { return "" }
+        return String(format: "Of the account's ~%@ burn, listed Code sessions explain ~%@; the rest (~%@) is estimated to be other surfaces (desktop, web) this app can't see.",
+                      Self.rate(off.accountPerHour), Self.rate(off.explainedPerHour),
+                      Self.rate(off.residualPerHour))
+    }
+
+    private var text: String {
+        switch outlook {
+        case .measuring:
+            return "Burn rate: measuring…"
+        case .steady:
+            return "Steady — lasts past reset"
+        case .safe(let r, let proj):
+            return "\(Self.rate(r))\(offListSuffix) · ~\(proj)% by reset"
+        case .warning(let r, let emptyAt, let before):
+            let t = emptyAt.formatted(.dateTime.hour().minute())
+            return "\(Self.rate(r))\(offListSuffix) · empty ~\(t) (\(Self.dur(before)) before reset)"
+        case .exhausted:
+            return "Limit reached"
+        }
+    }
+
+    private var icon: String {
+        switch outlook {
+        case .measuring:  return "hourglass"
+        case .steady:     return "equal.circle"
+        case .safe:       return "arrow.up.right.circle"
+        case .warning:    return "exclamationmark.triangle.fill"
+        case .exhausted:  return "xmark.octagon.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch outlook {
+        case .warning, .exhausted: return .orange
+        default:                   return .secondary
+        }
     }
 }
 
@@ -534,6 +624,8 @@ struct EnvironmentView: View {
 struct SessionRow: View {
     let session: Session
     @Binding var isExpanded: Bool
+    /// This session's share of combined live-session burn (nil if not burning).
+    var shareOfActive: Double? = nil
     /// Force an immediate re-parse when tapped — a manual escape hatch when a row
     /// looks stuck between the 1s poll ticks. Works on any row, not just expandable.
     var onRefresh: () -> Void = {}
@@ -563,6 +655,15 @@ struct SessionRow: View {
 
                 Spacer()
 
+                if let share = shareOfActive, share > 0 {
+                    HStack(spacing: 2) {
+                        Image(systemName: "flame.fill").font(.system(size: 9))
+                        Text("\(Int((share * 100).rounded()))%").font(.caption2.weight(.medium))
+                    }
+                    .foregroundStyle(Self.burnTint(share))
+                    .help("Burning \(Int((share * 100).rounded()))% of recent activity across sessions")
+                }
+
                 if session.subagentCount > 0 {
                     Label("\(session.subagentCount)", systemImage: "person.2.fill")
                         .font(.caption2.weight(.medium))
@@ -589,13 +690,20 @@ struct SessionRow: View {
             }
 
             if isExpanded, let detail = session.detail {
-                SessionDetailView(detail: detail)
+                SessionDetailView(detail: detail, shareOfActive: shareOfActive)
                     .padding(.leading, 22)
                     .padding(.top, 4)
                     .padding(.bottom, 2)
             }
         }
         .opacity(session.state == .ended ? 0.6 : 1)
+    }
+
+    /// Warm tint scaled by share so the heaviest burner reads hottest. A flame,
+    /// not a warning — it signals intensity, not an error, so it stays distinct
+    /// from the orange the usage burn-warning uses.
+    static func burnTint(_ share: Double) -> Color {
+        .orange.opacity(0.45 + 0.55 * min(1, share))
     }
 
     /// The status text on the right: a friendly activity phrase when working,
@@ -642,6 +750,8 @@ struct SessionRow: View {
 /// context/output tokens, permission mode. Only rows with a value are shown.
 struct SessionDetailView: View {
     let detail: SessionDetail
+    /// This session's share of combined live-session burn (nil if not burning).
+    var shareOfActive: Double? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -650,8 +760,19 @@ struct SessionDetailView: View {
             if let b = detail.gitBranch { field("Branch", Self.friendlyBranch(b)) }
             if let pm = detail.permissionMode { field("Mode", Self.friendlyMode(pm)) }
             if let c = detail.contextTokens { field("Context", "~\(Self.fmt(c)) in use") }
+            if let burn = detail.burnPerMin, burn > 0 { field("Burn", Self.burnText(burn, share: shareOfActive)) }
         }
         .font(.caption)
+    }
+
+    /// "79% of active · ~4.2k/min" — a relative throughput index (weighted
+    /// effective tokens), never a plan-% or cost. Leads with the share (the
+    /// meaningful cross-session signal); the rate is supporting detail. `share`
+    /// is of *listed* CC sessions only — desktop/web burn is invisible here.
+    static func burnText(_ perMin: Double, share: Double?) -> String {
+        let rate = "~\(fmt(Int(perMin.rounded())))/min"
+        guard let share, share > 0 else { return rate }
+        return "\(Int((share * 100).rounded()))% of active · \(rate)"
     }
 
     private func field(_ label: String, _ value: String) -> some View {

@@ -46,6 +46,20 @@ final class TranscriptParser {
     private var permissionMode: String?
     private var contextTokens: Int?   // point-in-time: context window in use (last msg)
 
+    /// Per-message weighted-token history for the relative burn index. Each
+    /// assistant message contributes `effective tokens` weighted by real cost
+    /// ratios (output ×5, cache-write ×1.25, input ×1, cache-read ×0.1), so a
+    /// large-context session reads as heavy even with modest output. This is a
+    /// **relative / diagnostic** signal only — never an absolute % of plan or a
+    /// cost figure (see the `contextTokens` note; a reconciled cumulative number
+    /// isn't possible from the transcript, and the shared pool also includes
+    /// invisible desktop/web usage).
+    private var burnSamples: [(at: Date, eff: Double)] = []
+    private static let effWeightOutput = 5.0
+    private static let effWeightCacheWrite = 1.25
+    private static let effWeightInput = 1.0
+    private static let effWeightCacheRead = 0.1
+
     private static let isoFractional: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -82,10 +96,23 @@ final class TranscriptParser {
     var hasStarted: Bool { sawAssistant }
     var nameFromTranscript: String? { customTitle ?? aiTitle ?? slug }
 
+    /// Recent weighted-token burn rate (effective tokens per minute) over the
+    /// trailing window, or nil if there's been no activity in it (so a session
+    /// gone quiet reads as no-burn rather than a stale number). Relative index.
+    func recentEffPerMin(now: Date = Date(), windowMinutes: Int) -> Double? {
+        guard windowMinutes > 0 else { return nil }
+        let window = TimeInterval(windowMinutes * 60)
+        let recent = burnSamples.filter { $0.at <= now && now.timeIntervalSince($0.at) <= window }
+        guard !recent.isEmpty else { return nil }
+        let total = recent.reduce(0.0) { $0 + $1.eff }
+        return total / Double(windowMinutes)
+    }
+
     /// `/status`-style detail derived from the transcript.
     var detail: SessionDetail {
         SessionDetail(model: model, ccVersion: ccVersion, gitBranch: gitBranch,
-                      permissionMode: permissionMode, contextTokens: contextTokens)
+                      permissionMode: permissionMode, contextTokens: contextTokens,
+                      burnPerMin: recentEffPerMin(windowMinutes: BurnRateTracker.windowMinutes))
     }
 
     /// State mapped into the app's five-state model.
@@ -204,12 +231,26 @@ final class TranscriptParser {
             let cacheRead = usage["cache_read_input_tokens"] as? Int ?? 0
             let cacheCreate = usage["cache_creation_input_tokens"] as? Int ?? 0
             let input = usage["input_tokens"] as? Int ?? 0
+            let output = usage["output_tokens"] as? Int ?? 0
             // Point-in-time context window in use (last message wins). Deliberately
             // not summed across messages: a cumulative cost estimate couldn't be
             // reconciled with /status (Claude Code writes one message as several
             // lines, and its billing source differs from the transcript), so only
             // this gauge is surfaced.
             contextTokens = cacheRead + cacheCreate + input
+            // Weighted effective tokens → the relative burn index (a rate, not a
+            // reconciled total). Keyed to the message timestamp so it can be made
+            // into a recent per-minute rate; pruned to roughly the last 2h.
+            let eff = Double(input) * Self.effWeightInput
+                    + Double(cacheCreate) * Self.effWeightCacheWrite
+                    + Double(cacheRead) * Self.effWeightCacheRead
+                    + Double(output) * Self.effWeightOutput
+            if let ts = (dict["timestamp"] as? String).flatMap(Self.parseDate) {
+                burnSamples.append((ts, eff))
+                let cutoff = ts.addingTimeInterval(-2 * 3600)
+                burnSamples.removeAll { $0.at < cutoff }
+                if burnSamples.count > 400 { burnSamples.removeFirst(burnSamples.count - 400) }
+            }
         }
 
         // Record subagent spawns.

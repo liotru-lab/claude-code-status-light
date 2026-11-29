@@ -119,6 +119,69 @@ if arguments.contains("--usage") {
     exit(done ? 0 : 1)
 }
 
+// Debug harness: `CCStatusLight --burn` loads the persisted usage-sample history
+// and prints the recent burn rate + exhaustion-vs-reset projection, so the
+// projection logic is verifiable without the GUI or a network/Keychain read.
+// Optional `--file <path>` points at a hand-crafted history for testing.
+if arguments.contains("--burn") {
+    let url: URL
+    if let i = arguments.firstIndex(of: "--file"), i + 1 < arguments.count {
+        url = URL(fileURLWithPath: arguments[i + 1])
+    } else {
+        url = BurnRateTracker.defaultURL
+    }
+    let tracker = BurnRateTracker(fileURL: url)
+    let now = Date()
+    var out = "samples: \(tracker.samples.count)  window: \(BurnRateTracker.windowMinutes)min\n"
+    if let last = tracker.samples.last {
+        out += "latest: \(last.percent)% at \(ISO8601DateFormatter().string(from: last.at))\n"
+    }
+    if let reset = tracker.resetsAt {
+        out += "resetsAt: \(ISO8601DateFormatter().string(from: reset))\n"
+    }
+    if let rate = tracker.recentRatePerHour(now: now) {
+        out += String(format: "recent rate: %.2f %%/h\n", rate)
+    } else {
+        out += "recent rate: (not enough samples)\n"
+    }
+    switch tracker.currentOutlook(now: now) {
+    case .measuring:
+        out += "outlook: measuring\n"
+    case .steady(let r):
+        out += String(format: "outlook: steady (%.2f %%/h) — lasts past reset\n", r)
+    case .safe(let r, let proj):
+        out += String(format: "outlook: safe (%.1f %%/h) — ~%d%% by reset\n", r, proj)
+    case .warning(let r, let emptyAt, let before):
+        out += String(format: "outlook: WARNING (%.1f %%/h) — empty %@ (%.0f min before reset)\n",
+                      r, ISO8601DateFormatter().string(from: emptyAt), before / 60)
+    case .exhausted:
+        out += "outlook: exhausted\n"
+    }
+    // Off-list residual (Stage B): calibrator state, and an estimate if --eff given.
+    let calURL: URL = {
+        if let i = arguments.firstIndex(of: "--cal-file"), i + 1 < arguments.count {
+            return URL(fileURLWithPath: arguments[i + 1])
+        }
+        return OffListCalibrator.defaultURL
+    }()
+    let cal = OffListCalibrator(fileURL: calURL)
+    out += "calibration pairs: \(cal.pairs.count)"
+    if let k = cal.k { out += String(format: "  k=%.6g %%/h per eff/min\n", k) }
+    else { out += "  k=(not calibrated)\n" }
+    if let i = arguments.firstIndex(of: "--eff"), i + 1 < arguments.count,
+       let eff = Double(arguments[i + 1]) {
+        let acct = tracker.recentRatePerHour(now: now) ?? 0
+        if let est = cal.estimate(effPerMin: eff, accountPerHour: acct) {
+            out += String(format: "off-list: account %.1f%%/h = explained %.1f%%/h + residual %.1f%%/h\n",
+                          est.accountPerHour, est.explainedPerHour, est.residualPerHour)
+        } else {
+            out += "off-list: (needs calibration + a positive account rate)\n"
+        }
+    }
+    FileHandle.standardOutput.write(Data(out.utf8))
+    exit(0)
+}
+
 // Debug harness: `CCStatusLight --self-update` runs a real in-app update
 // (download → verify → hand off to the swap helper) against this bundle, so the
 // updater can be exercised without clicking through the GUI.
@@ -183,8 +246,15 @@ if arguments.contains("--sessions") {
     let scanner = SessionScanner(directory: SessionStore.stateDirectory)
     var done = false
     scanner.scan { sessions in
+        let totalBurn = sessions.filter { $0.live }
+            .compactMap { $0.detail?.burnPerMin }.reduce(0.0, +)
         for s in sessions {
-            let line = "\(String(s.id.prefix(8)))  \(s.state.rawValue)/\(s.activity)  sub\(s.subagentCount)  live=\(s.live)  \(s.displayName)\n"
+            var burn = ""
+            if let b = s.detail?.burnPerMin, b > 0 {
+                let share = totalBurn > 0 ? Int((b / totalBurn * 100).rounded()) : 0
+                burn = String(format: "  burn=%.0f/min (%d%%)", b, share)
+            }
+            let line = "\(String(s.id.prefix(8)))  \(s.state.rawValue)/\(s.activity)  sub\(s.subagentCount)  live=\(s.live)  \(s.displayName)\(burn)\n"
             FileHandle.standardOutput.write(Data(line.utf8))
         }
         done = true

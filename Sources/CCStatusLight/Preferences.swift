@@ -62,6 +62,7 @@ struct PreferencesView: View {
     @ObservedObject var usage: UsageStore
     @AppStorage(SessionStore.autoCleanHoursKey) private var staleHours = 24
     @AppStorage(UsageStore.activityWindowKey) private var activeWindow = 15
+    @AppStorage(BurnRateTracker.windowKey) private var burnWindow = 30
 
     private static func staleLabel(_ h: Int) -> String {
         switch h {
@@ -220,6 +221,20 @@ struct PreferencesView: View {
                         .labelsHidden().pickerStyle(.menu).fixedSize()
                     }
                     Text("While a session's been active in this window, the numbers keep refreshing — re-reading your login if it expired, so macOS may ask then. Once your sessions are quiet, refreshing pauses (no out-of-the-blue prompts) until a session is active again or you hit ↻.")
+                        .font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    HStack(spacing: 6) {
+                        Text("Burn-rate window").font(.caption)
+                        Picker("", selection: $burnWindow) {
+                            ForEach(BurnRateTracker.windowChoices, id: \.self) { m in
+                                Text("\(m) min").tag(m)
+                            }
+                        }
+                        .labelsHidden().pickerStyle(.menu).fixedSize()
+                    }
+                    .padding(.top, 2)
+                    Text("The session bar shows how fast you're burning the window right now, measured over this trailing span, and whether — at that recent rate — you'd hit the cap before it resets. A shorter span reacts faster to a burst; a longer one is steadier.")
                         .font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
