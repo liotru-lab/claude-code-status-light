@@ -4,6 +4,18 @@ All notable changes to CC Status Light. Format follows
 [Keep a Changelog](https://keepachangelog.com/); this project uses
 [semantic-ish versioning](https://semver.org/) (minor = features, patch = fixes).
 
+## [0.7.0] — unreleased
+
+### Added
+- **Burn-rate projection.** Under the session bar, the usage panel now shows how
+  fast you're spending the 5-hour window **right now** and whether — at that pace —
+  you'd hit the cap **before or after** it resets (e.g. *"34%/h · empty ~14:30
+  (1h before reset)"* or *"steady — lasts past reset"*). The rate is a **recent**
+  trailing-window slope (default 30 min, configurable), not the window average, so
+  a burst shows up fast and going idle relaxes it just as fast. Readout only — it
+  never tints the gauge or fires callbacks. Rides the existing usage refresh; no
+  extra network or Keychain access.
+
 ## [0.6.2] — 2026-10-19
 
 ### Fixed

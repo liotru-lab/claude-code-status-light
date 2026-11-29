@@ -346,6 +346,9 @@ struct UsageView: View {
                             Text("Resets \(reset, format: resetFormat(reset))")
                                 .font(.caption2).foregroundStyle(.secondary)
                         }
+                        if limit.group == "session" {
+                            BurnRateLine(outlook: usage.burnOutlook)
+                        }
                     }
                 }
                 HStack(spacing: 4) {
@@ -375,6 +378,63 @@ struct UsageView: View {
         return sameDay
             ? .dateTime.hour().minute()
             : .dateTime.weekday(.abbreviated).hour().minute()
+    }
+}
+
+/// The recent-rate projection under the session bar: how fast you're burning the
+/// window *now* and whether, at that rate, you'd hit the cap before it resets.
+struct BurnRateLine: View {
+    let outlook: BurnOutlook
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).font(.caption2)
+            Text(text).font(.caption2)
+        }
+        .foregroundStyle(tint)
+    }
+
+    private static func rate(_ r: Double) -> String {
+        r < 1 ? "<1%/h" : "\(Int(r.rounded()))%/h"
+    }
+    private static func dur(_ t: TimeInterval) -> String {
+        let m = Int((t / 60).rounded())
+        if m < 60 { return "\(m)m" }
+        let h = m / 60, rem = m % 60
+        return rem == 0 ? "\(h)h" : "\(h)h\(rem)m"
+    }
+
+    private var text: String {
+        switch outlook {
+        case .measuring:
+            return "Burn rate: measuring…"
+        case .steady:
+            return "Steady — lasts past reset"
+        case .safe(let r, let proj):
+            return "\(Self.rate(r)) · ~\(proj)% by reset"
+        case .warning(let r, let emptyAt, let before):
+            let t = emptyAt.formatted(.dateTime.hour().minute())
+            return "\(Self.rate(r)) · empty ~\(t) (\(Self.dur(before)) before reset)"
+        case .exhausted:
+            return "Limit reached"
+        }
+    }
+
+    private var icon: String {
+        switch outlook {
+        case .measuring:  return "hourglass"
+        case .steady:     return "equal.circle"
+        case .safe:       return "arrow.up.right.circle"
+        case .warning:    return "exclamationmark.triangle.fill"
+        case .exhausted:  return "xmark.octagon.fill"
+        }
+    }
+
+    private var tint: Color {
+        switch outlook {
+        case .warning, .exhausted: return .orange
+        default:                   return .secondary
+        }
     }
 }
 

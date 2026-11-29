@@ -50,6 +50,11 @@ final class UsageStore: ObservableObject {
     /// with ↻, or a session becoming active, refreshes them.
     @Published private(set) var isPaused = false
 
+    /// Recent-rate projection for the session (5-hour) window. Readout only — it
+    /// never tints the gauge or fires callbacks. `.measuring` until enough samples.
+    @Published private(set) var burnOutlook: BurnOutlook = .measuring
+    private var burnTracker = BurnRateTracker()
+
     @Published var enabled: Bool {
         didSet {
             UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
@@ -292,6 +297,13 @@ final class UsageStore: ObservableObject {
                     self.isPaused = false
                     self.keychainDenied = false
                     self.backoffUntil = nil
+                    // Feed the session bar into the burn-rate history and refresh
+                    // the recent-rate projection (readout only).
+                    if let s = limits.first(where: { $0.group == "session" }) {
+                        self.burnTracker.record(percent: s.percent, resetsAt: s.resetsAt)
+                        self.burnOutlook = self.burnTracker.outlook(
+                            currentPercent: s.percent, resetsAt: s.resetsAt)
+                    }
                 } else {
                     self.lastError = failure
                 }

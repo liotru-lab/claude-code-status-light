@@ -119,6 +119,48 @@ if arguments.contains("--usage") {
     exit(done ? 0 : 1)
 }
 
+// Debug harness: `CCStatusLight --burn` loads the persisted usage-sample history
+// and prints the recent burn rate + exhaustion-vs-reset projection, so the
+// projection logic is verifiable without the GUI or a network/Keychain read.
+// Optional `--file <path>` points at a hand-crafted history for testing.
+if arguments.contains("--burn") {
+    let url: URL
+    if let i = arguments.firstIndex(of: "--file"), i + 1 < arguments.count {
+        url = URL(fileURLWithPath: arguments[i + 1])
+    } else {
+        url = BurnRateTracker.defaultURL
+    }
+    let tracker = BurnRateTracker(fileURL: url)
+    let now = Date()
+    var out = "samples: \(tracker.samples.count)  window: \(BurnRateTracker.windowMinutes)min\n"
+    if let last = tracker.samples.last {
+        out += "latest: \(last.percent)% at \(ISO8601DateFormatter().string(from: last.at))\n"
+    }
+    if let reset = tracker.resetsAt {
+        out += "resetsAt: \(ISO8601DateFormatter().string(from: reset))\n"
+    }
+    if let rate = tracker.recentRatePerHour(now: now) {
+        out += String(format: "recent rate: %.2f %%/h\n", rate)
+    } else {
+        out += "recent rate: (not enough samples)\n"
+    }
+    switch tracker.currentOutlook(now: now) {
+    case .measuring:
+        out += "outlook: measuring\n"
+    case .steady(let r):
+        out += String(format: "outlook: steady (%.2f %%/h) — lasts past reset\n", r)
+    case .safe(let r, let proj):
+        out += String(format: "outlook: safe (%.1f %%/h) — ~%d%% by reset\n", r, proj)
+    case .warning(let r, let emptyAt, let before):
+        out += String(format: "outlook: WARNING (%.1f %%/h) — empty %@ (%.0f min before reset)\n",
+                      r, ISO8601DateFormatter().string(from: emptyAt), before / 60)
+    case .exhausted:
+        out += "outlook: exhausted\n"
+    }
+    FileHandle.standardOutput.write(Data(out.utf8))
+    exit(0)
+}
+
 // Debug harness: `CCStatusLight --self-update` runs a real in-app update
 // (download → verify → hand off to the swap helper) against this bundle, so the
 // updater can be exercised without clicking through the GUI.
