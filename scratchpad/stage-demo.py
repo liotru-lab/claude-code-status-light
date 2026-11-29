@@ -107,5 +107,27 @@ def restore():
     else:
         print("no backup found; demo markers removed.")
 
+def guard(seconds):
+    """Stage, then for `seconds` keep deleting any non-demo marker that a live
+    session (incl. this chat) writes back — so the window stays clean to capture."""
+    stage()
+    demo = {f for f in os.listdir(STATE) if f.endswith(".json")}
+    print(f"guarding for {seconds}s — capture the window/popover now…")
+    end = time.time() + seconds
+    while time.time() < end:
+        for f in os.listdir(STATE):
+            if f.endswith(".json") and f not in demo:
+                try: os.remove(f"{STATE}/{f}")
+                except OSError: pass
+        time.sleep(0.4)
+    print("guard ended. When finished:  python3 scratchpad/stage-demo.py --restore")
+
 if __name__ == "__main__":
-    restore() if "--restore" in sys.argv else stage()
+    if "--restore" in sys.argv:
+        restore()
+    elif "--guard" in sys.argv:
+        i = sys.argv.index("--guard")
+        secs = int(sys.argv[i + 1]) if i + 1 < len(sys.argv) and sys.argv[i + 1].isdigit() else 60
+        guard(secs)
+    else:
+        stage()

@@ -40,13 +40,17 @@ open -a /Applications/CCStatusLight.app
 
 ## Capture steps
 
-1. **Stage the demo** (run it yourself, e.g. `! python3 …`, so the assistant's own
-   hooks don't re-add a real session mid-capture):
+1. **Stage the demo.** Plain `stage` is not enough on its own — any **active**
+   real session (including this chat, via its hooks) rewrites its marker right back
+   and leaks into the shot. Use **`--guard`**, which stages and then deletes any
+   intruding real marker every ~0.4s for N seconds while you capture:
    ```sh
-   python3 scratchpad/stage-demo.py
+   python3 scratchpad/stage-demo.py --guard 90
    ```
-   This backs up your real markers to `state-realbackup/` and writes 6 synthetic
-   sessions. The window shows (states + chips):
+   Run it yourself (`! python3 …`) and capture *while it's running*; glance that the
+   list shows only the 6 `acme-*` fakes before each shot. (`stage` without a guard
+   only holds if nothing else is active.) This backs up your real markers to
+   `state-realbackup/` and writes 6 synthetic sessions (states + chips):
    - **Refactor auth module** — Editing, 🔥 ~51%
    - **Migrate to Postgres** — Running command, 2-subagent badge, 🔥 ~30%
    - **Generate release notes** — thinking, 🔥 ~9%

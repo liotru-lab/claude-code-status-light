@@ -5,7 +5,7 @@ doing — one row each, in a single window.
 
 Native Swift + SwiftUI (AppKit-managed window).
 
-![CC Status Light: six Claude Code sessions in one window with colour-coded states — two working (one Editing, one Running command with a 2-subagent badge), one needing Attention, one Ready, and two Idle — each row showing the session name and working directory, and a plan-usage gauge in the footer](docs/screenshot.png)
+![CC Status Light: six Claude Code sessions in one window with colour-coded states — three working (Editing, Running command with a 2-subagent badge, and Thinking), one needing Attention, and two Idle — each row showing the session name, working directory, and a 🔥 burn-share chip on the active ones, with a plan-usage gauge in the footer](docs/screenshot.png)
 
 ## What it shows
 
@@ -178,14 +178,24 @@ reset time and labelled with your plan.
 > API-key accounts) or **extra usage / credits** consumed past your plan limit.
 > Those may come later.
 
-![The plan-usage popover: session and weekly limit bars with reset times, labelled Max 5×](docs/usage.png)
+![The plan-usage popover: session and weekly limit bars with reset times, labelled Max 5×, with a burn-rate line under the session bar — “13%/h (4%/h off-list) · ~47% by reset”](docs/usage.png)
+
+**Burn rate.** Under the session bar it shows how fast you're spending the
+5-hour window *right now* — a **recent-rate** projection (not the window average)
+of whether you'll hit the cap **before or after** it resets (`13%/h · ~47% by
+reset`, or `steady — lasts past reset`). Because the pool is shared with the
+Claude desktop and web apps, it also estimates how much of that rate is
+**off-list** — usage this tool can't see — inline in parentheses. And each active
+session row carries a 🔥 chip showing its **share of the combined burn**, so the
+heavy session is obvious at a glance. These are relative, diagnostic signals —
+never a per-chat plan-% or cost (see [`docs/burn-rate.md`](docs/burn-rate.md)).
 
 It's **off by default**. The footer gauge is also the on-switch: click it and a
 short notice explains exactly what enabling does *before* anything happens, with
 an **Enable** button. (Turn it back off in Settings ▸ Usage, where you can also
 pick how often it refreshes.)
 
-![Settings ▸ Usage — “Show plan usage” toggle with a refresh-interval picker](docs/settings-usage.png)
+![Settings ▸ Usage — “Show plan usage” toggle with refresh-interval, keep-live, and burn-rate-window pickers](docs/settings-usage.png)
 
 This is the **only** feature that reads a credential or makes a network call, so
 it's fenced deliberately:
