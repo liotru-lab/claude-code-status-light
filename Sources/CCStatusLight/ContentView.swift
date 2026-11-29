@@ -460,10 +460,11 @@ struct OffListLine: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Image(systemName: "desktopcomputer").font(.caption2)
-            Text("≈\(Self.pph(estimate.residualPerHour)) off-list (desktop/web)")
-                .font(.caption2)
+            Text("≈\(Self.pph(estimate.residualPerHour))")
+            Spacer()
+            Text("off-list").foregroundStyle(.secondary)
         }
+        .font(.caption2)
         .foregroundStyle(.secondary)
         .help(String(format: "Of the account's ~%@ burn, listed Code sessions explain ~%@; the rest is estimated to be other surfaces (desktop, web) this app can't see.",
                      Self.pph(estimate.accountPerHour), Self.pph(estimate.explainedPerHour)))
