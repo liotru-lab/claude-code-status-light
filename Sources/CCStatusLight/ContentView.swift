@@ -35,6 +35,7 @@ struct ContentView: View {
                 List(store.sessions) { session in
                     SessionRow(session: session,
                                isExpanded: expandedBinding(session.id),
+                               shareOfActive: burnShare(session),
                                onRefresh: { store.refresh() })
                         .contextMenu {
                             Button("Remove from List") { store.remove(session.id) }
@@ -136,6 +137,16 @@ struct ContentView: View {
             get: { expanded.contains(id) },
             set: { on in if on { expanded.insert(id) } else { expanded.remove(id) } }
         )
+    }
+
+    /// This session's share of the combined burn across all live sessions — nil
+    /// when it (or the pool) isn't burning. Relative to *listed* CC sessions only;
+    /// desktop/web usage is invisible here (surfaced as a residual in Stage B).
+    private func burnShare(_ s: Session) -> Double? {
+        guard let b = s.detail?.burnPerMin, b > 0 else { return nil }
+        let total = store.sessions.filter { $0.live }
+            .compactMap { $0.detail?.burnPerMin }.reduce(0, +)
+        return total > 0 ? b / total : nil
     }
 
     @ViewBuilder
@@ -594,6 +605,8 @@ struct EnvironmentView: View {
 struct SessionRow: View {
     let session: Session
     @Binding var isExpanded: Bool
+    /// This session's share of combined live-session burn (nil if not burning).
+    var shareOfActive: Double? = nil
     /// Force an immediate re-parse when tapped — a manual escape hatch when a row
     /// looks stuck between the 1s poll ticks. Works on any row, not just expandable.
     var onRefresh: () -> Void = {}
@@ -649,7 +662,7 @@ struct SessionRow: View {
             }
 
             if isExpanded, let detail = session.detail {
-                SessionDetailView(detail: detail)
+                SessionDetailView(detail: detail, shareOfActive: shareOfActive)
                     .padding(.leading, 22)
                     .padding(.top, 4)
                     .padding(.bottom, 2)
@@ -702,6 +715,8 @@ struct SessionRow: View {
 /// context/output tokens, permission mode. Only rows with a value are shown.
 struct SessionDetailView: View {
     let detail: SessionDetail
+    /// This session's share of combined live-session burn (nil if not burning).
+    var shareOfActive: Double? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -710,8 +725,19 @@ struct SessionDetailView: View {
             if let b = detail.gitBranch { field("Branch", Self.friendlyBranch(b)) }
             if let pm = detail.permissionMode { field("Mode", Self.friendlyMode(pm)) }
             if let c = detail.contextTokens { field("Context", "~\(Self.fmt(c)) in use") }
+            if let burn = detail.burnPerMin, burn > 0 { field("Burn", Self.burnText(burn, share: shareOfActive)) }
         }
         .font(.caption)
+    }
+
+    /// "79% of active · ~4.2k/min" — a relative throughput index (weighted
+    /// effective tokens), never a plan-% or cost. Leads with the share (the
+    /// meaningful cross-session signal); the rate is supporting detail. `share`
+    /// is of *listed* CC sessions only — desktop/web burn is invisible here.
+    static func burnText(_ perMin: Double, share: Double?) -> String {
+        let rate = "~\(fmt(Int(perMin.rounded())))/min"
+        guard let share, share > 0 else { return rate }
+        return "\(Int((share * 100).rounded()))% of active · \(rate)"
     }
 
     private func field(_ label: String, _ value: String) -> some View {

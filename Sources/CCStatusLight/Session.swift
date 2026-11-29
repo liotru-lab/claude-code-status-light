@@ -89,11 +89,12 @@ struct SessionDetail: Equatable {
     var gitBranch: String?
     var permissionMode: String? // e.g. "default", "acceptEdits", "plan"
     var contextTokens: Int?     // approx context window in use (last message)
+    var burnPerMin: Double?     // relative burn index: weighted eff-tokens/min (recent)
 
     /// True when there's at least one field worth showing.
     var hasAny: Bool {
         model != nil || ccVersion != nil || gitBranch != nil
-            || permissionMode != nil || contextTokens != nil
+            || permissionMode != nil || contextTokens != nil || burnPerMin != nil
     }
 }
 

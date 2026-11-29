@@ -225,8 +225,15 @@ if arguments.contains("--sessions") {
     let scanner = SessionScanner(directory: SessionStore.stateDirectory)
     var done = false
     scanner.scan { sessions in
+        let totalBurn = sessions.filter { $0.live }
+            .compactMap { $0.detail?.burnPerMin }.reduce(0.0, +)
         for s in sessions {
-            let line = "\(String(s.id.prefix(8)))  \(s.state.rawValue)/\(s.activity)  sub\(s.subagentCount)  live=\(s.live)  \(s.displayName)\n"
+            var burn = ""
+            if let b = s.detail?.burnPerMin, b > 0 {
+                let share = totalBurn > 0 ? Int((b / totalBurn * 100).rounded()) : 0
+                burn = String(format: "  burn=%.0f/min (%d%%)", b, share)
+            }
+            let line = "\(String(s.id.prefix(8)))  \(s.state.rawValue)/\(s.activity)  sub\(s.subagentCount)  live=\(s.live)  \(s.displayName)\(burn)\n"
             FileHandle.standardOutput.write(Data(line.utf8))
         }
         done = true
