@@ -104,22 +104,31 @@ share** of combined live-session burn, rate as supporting detail:
 all live sessions. Headless check: `CCStatusLight --sessions` (prints
 `burn=<eff/min> (<share>%)`).
 
-### Stage B — off-list residual (designed, not built)
+### Stage B — off-list residual (done)
 
-Turn the desktop-is-invisible limitation into information. We know the account
-`recentRate` (%/h, Feature 1) and the summed listed-session `effPerMin`. Calibrate
-a conversion `k` (%/h per eff-tok/min) from the **lower envelope** of observed
-`(Σ effPerMin, account %/h)` pairs — the leanest ratios, so concurrent desktop
-usage isn't absorbed into `k`. Then:
+Turns the desktop-is-invisible limitation into information. We know the account
+`recentRate` (%/h, Feature 1) and the summed listed-session `effPerMin` (fed from
+the app via `UsageStore.noteListedBurn`). `OffListCalibrator` (`OffList.swift`)
+calibrates a conversion `k` (%/h per eff-tok/min) from the **lower envelope** of
+observed `(Σ effPerMin, account %/h)` pairs — the leanest ratios (15th percentile,
+not the lone min), so concurrent desktop usage isn't absorbed into `k`:
+`account%/h = k·Σeff + offlist%/h ≥ k·Σeff`. Pairs persist to
+`offlist-calibration.json`; needs ≥8 before it reports. Then:
 ```
-explained %/h = k × Σ effPerMin(listed)
+explained %/h = k × Σ effPerMin(listed)          (clamped ≤ account)
 residual  %/h = account %/h − explained          (floored at 0)
               = off-list (desktop / web / other)
 ```
-Shown in the usage popover under the account burn line, e.g.
-`CC sessions ≈14%/h of ~18%/h · ~4%/h off-list (desktop/web)`. Labeled
-**"≈ estimated"**, hidden until there's enough calibration data. Calibration is
-noisy by nature — present conservatively, never as exact attribution.
+Shown in the usage popover under the account burn line
+(`OffListLine`), e.g. `🖥 ≈4%/h off-list (desktop/web)`, with the full split
+(`account = explained + residual`) in its tooltip. Only shown when the residual is
+≥ 0.5%/h; hidden otherwise (CC-only use → no residual, which is correct). The `≈`
+marks it an estimate. Verify headlessly:
+`--burn --cal-file <pairs.json> --eff <Σeff/min>`.
+
+**Known limitation:** if desktop is *always* on at some baseline, no sample is
+desktop-free, so `k` is slightly high and the residual slightly low. The lower
+envelope minimizes this but can't eliminate it — hence the conservative framing.
 
 ---
 

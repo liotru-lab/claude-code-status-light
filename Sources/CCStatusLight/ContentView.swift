@@ -359,6 +359,9 @@ struct UsageView: View {
                         }
                         if limit.group == "session" {
                             BurnRateLine(outlook: usage.burnOutlook)
+                            if let off = usage.offList, off.residualPerHour >= 0.5 {
+                                OffListLine(estimate: off)
+                            }
                         }
                     }
                 }
@@ -447,6 +450,26 @@ struct BurnRateLine: View {
         default:                   return .secondary
         }
     }
+}
+
+/// The share of the account burn that *isn't* explained by listed CC sessions —
+/// the invisible desktop/web/other usage, as an estimated residual. Only shown
+/// when it's meaningfully above zero.
+struct OffListLine: View {
+    let estimate: OffListEstimate
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "desktopcomputer").font(.caption2)
+            Text("≈\(Self.pph(estimate.residualPerHour)) off-list (desktop/web)")
+                .font(.caption2)
+        }
+        .foregroundStyle(.secondary)
+        .help(String(format: "Of the account's ~%@ burn, listed Code sessions explain ~%@; the rest is estimated to be other surfaces (desktop, web) this app can't see.",
+                     Self.pph(estimate.accountPerHour), Self.pph(estimate.explainedPerHour)))
+    }
+
+    static func pph(_ v: Double) -> String { v < 1 ? "<1%/h" : "\(Int(v.rounded()))%/h" }
 }
 
 /// Shown when the gauge is tapped while usage is off — an honest heads-up about

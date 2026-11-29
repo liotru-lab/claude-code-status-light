@@ -18,8 +18,15 @@ All notable changes to CC Status Light. Format follows
 - **Per-chat burn index.** Expand a session to see how hard it's burning the
   shared pool right now, as its **share of combined activity** (e.g. *"82% of
   active · ~98k/min"*), from the transcript's own token usage weighted by real
-  cost. A relative, diagnostic signal — never a per-chat plan-% or cost. See
-  `docs/burn-rate.md`.
+  cost. A compact 🔥 share chip also sits in the row itself, tinted for the
+  heavier burners. A relative, diagnostic signal — never a per-chat plan-% or
+  cost. See `docs/burn-rate.md`.
+- **Off-list usage estimate.** Because the plan pool is shared with the Claude
+  desktop/web apps — which this tool can't see — the usage panel now estimates how
+  much of the current burn is **off-list**: *"≈4%/h off-list (desktop/web)"*. It
+  calibrates listed-session burn against the account rate over time and shows the
+  remainder; conservative and clearly an estimate, hidden until it has enough data
+  and only when the residual is meaningful.
 
 ## [0.6.2] — 2026-10-19
 

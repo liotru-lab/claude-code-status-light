@@ -157,6 +157,27 @@ if arguments.contains("--burn") {
     case .exhausted:
         out += "outlook: exhausted\n"
     }
+    // Off-list residual (Stage B): calibrator state, and an estimate if --eff given.
+    let calURL: URL = {
+        if let i = arguments.firstIndex(of: "--cal-file"), i + 1 < arguments.count {
+            return URL(fileURLWithPath: arguments[i + 1])
+        }
+        return OffListCalibrator.defaultURL
+    }()
+    let cal = OffListCalibrator(fileURL: calURL)
+    out += "calibration pairs: \(cal.pairs.count)"
+    if let k = cal.k { out += String(format: "  k=%.6g %%/h per eff/min\n", k) }
+    else { out += "  k=(not calibrated)\n" }
+    if let i = arguments.firstIndex(of: "--eff"), i + 1 < arguments.count,
+       let eff = Double(arguments[i + 1]) {
+        let acct = tracker.recentRatePerHour(now: now) ?? 0
+        if let est = cal.estimate(effPerMin: eff, accountPerHour: acct) {
+            out += String(format: "off-list: account %.1f%%/h = explained %.1f%%/h + residual %.1f%%/h\n",
+                          est.accountPerHour, est.explainedPerHour, est.residualPerHour)
+        } else {
+            out += "off-list: (needs calibration + a positive account rate)\n"
+        }
+    }
     FileHandle.standardOutput.write(Data(out.utf8))
     exit(0)
 }

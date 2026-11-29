@@ -55,6 +55,16 @@ final class UsageStore: ObservableObject {
     @Published private(set) var burnOutlook: BurnOutlook = .measuring
     private var burnTracker = BurnRateTracker()
 
+    /// How much of the account burn is off-list (desktop/web) vs explained by the
+    /// listed CC sessions. An estimate; nil until calibrated or when idle.
+    @Published private(set) var offList: OffListEstimate?
+    private var offListCalibrator = OffListCalibrator()
+    /// Combined weighted burn of all live listed sessions, fed from the app.
+    private var latestListedBurn: Double = 0
+
+    /// Called from the app with the summed eff-tokens/min across live sessions.
+    func noteListedBurn(_ effPerMin: Double) { latestListedBurn = effPerMin }
+
     @Published var enabled: Bool {
         didSet {
             UserDefaults.standard.set(enabled, forKey: Self.enabledKey)
@@ -303,6 +313,16 @@ final class UsageStore: ObservableObject {
                         self.burnTracker.record(percent: s.percent, resetsAt: s.resetsAt)
                         self.burnOutlook = self.burnTracker.outlook(
                             currentPercent: s.percent, resetsAt: s.resetsAt)
+                        // Off-list residual: calibrate listed CC burn against the
+                        // account %/h, then split out the invisible desktop/web part.
+                        if let acct = self.burnTracker.recentRatePerHour(), acct > 0 {
+                            self.offListCalibrator.record(
+                                effPerMin: self.latestListedBurn, accountPerHour: acct)
+                            self.offList = self.offListCalibrator.estimate(
+                                effPerMin: self.latestListedBurn, accountPerHour: acct)
+                        } else {
+                            self.offList = nil
+                        }
                     }
                 } else {
                     self.lastError = failure
