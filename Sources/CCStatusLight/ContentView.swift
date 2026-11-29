@@ -636,6 +636,15 @@ struct SessionRow: View {
 
                 Spacer()
 
+                if let share = shareOfActive, share > 0 {
+                    HStack(spacing: 2) {
+                        Image(systemName: "flame.fill").font(.system(size: 9))
+                        Text("\(Int((share * 100).rounded()))%").font(.caption2.weight(.medium))
+                    }
+                    .foregroundStyle(Self.burnTint(share))
+                    .help("Burning \(Int((share * 100).rounded()))% of recent activity across sessions")
+                }
+
                 if session.subagentCount > 0 {
                     Label("\(session.subagentCount)", systemImage: "person.2.fill")
                         .font(.caption2.weight(.medium))
@@ -669,6 +678,13 @@ struct SessionRow: View {
             }
         }
         .opacity(session.state == .ended ? 0.6 : 1)
+    }
+
+    /// Warm tint scaled by share so the heaviest burner reads hottest. A flame,
+    /// not a warning — it signals intensity, not an error, so it stays distinct
+    /// from the orange the usage burn-warning uses.
+    static func burnTint(_ share: Double) -> Color {
+        .orange.opacity(0.45 + 0.55 * min(1, share))
     }
 
     /// The status text on the right: a friendly activity phrase when working,
