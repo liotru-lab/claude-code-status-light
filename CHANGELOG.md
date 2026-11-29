@@ -4,7 +4,7 @@ All notable changes to CC Status Light. Format follows
 [Keep a Changelog](https://keepachangelog.com/); this project uses
 [semantic-ish versioning](https://semver.org/) (minor = features, patch = fixes).
 
-## [0.7.0] — unreleased
+## [0.7.0] — 2026-11-29
 
 ### Added
 - **Burn-rate projection.** Under the session bar, the usage panel now shows how
