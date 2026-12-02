@@ -4,6 +4,40 @@ All notable changes to CC Status Light. Format follows
 [Keep a Changelog](https://keepachangelog.com/); this project uses
 [semantic-ish versioning](https://semver.org/) (minor = features, patch = fixes).
 
+## [0.8.0] — 2026-12-02
+
+### Added
+- **Context vs. auto-compact.** Each active session now shows how full its context
+  window is relative to where Claude Code will **auto-compact** — as a percentage
+  on the row (next to the burn share) and, expanded, as `~124k / ~1.0M · 62%`. The
+  threshold is **learned from the transcript**, not hardcoded: every automatic
+  compaction records the exact size it fired at (`preTokens`), per model, most
+  recent wins — so it tracks your own auto-compact setting as you change it (we've
+  seen it move between ~400k and 1M) instead of guessing a constant. A fresh chat
+  borrows the most recent threshold seen for its model until it compacts once
+  itself.
+- **Time to next compaction.** Expanded detail estimates how soon the next
+  auto-compaction is at the current fill rate (e.g. *"Next compact ~18 min"*),
+  hidden when the session is idle or auto-compact is off.
+- **Compaction headroom.** Expanded detail shows the working room per compaction
+  cycle (*"~950k room/cycle · stable"*), and warns — *"⚠︎ room shrinking · ~2
+  cycles left"* — only when a chat's post-compaction baseline is genuinely
+  trending up toward the threshold (the case where a chat eventually becomes
+  unusable). Healthy chats, which recompact indefinitely, read *stable*; no
+  invented countdown.
+
+### Changed
+- **Row layout.** Each session row is now a clean two-over-two grid — name and
+  directory on the left, status and the combined burn/context vitals on the right,
+  sharing a baseline — so the live signals sit together under the status without
+  crowding the name.
+
+### Notes
+- All of the above is **readout only** — it never tints the status gauge or fires
+  callbacks, rides the existing transcript parse (no extra network or Keychain),
+  and reads Claude Code's `autoCompactEnabled` setting **read-only** to phrase the
+  context line correctly.
+
 ## [0.7.0] — 2026-11-29
 
 ### Added

@@ -60,6 +60,18 @@ final class TranscriptParser {
     private static let effWeightInput = 1.0
     private static let effWeightCacheRead = 0.1
 
+    /// Context-fill tracking for the auto-compaction readout. `contextSamples` is
+    /// the point-in-time context size per assistant message **since the last
+    /// compaction** (reset at each boundary) → a fill rate and an ETA to the next
+    /// compaction. `postCompactBaselines` is the context size right *after* each
+    /// compaction (last few kept) → whether the working room per cycle is shrinking
+    /// toward the threshold, which is the "approaching the compaction limit" signal.
+    /// `observedThreshold` is this session's most recent auto `preTokens`.
+    private var contextSamples: [(at: Date, tokens: Int)] = []
+    private var postCompactBaselines: [(at: Date, tokens: Int)] = []
+    private var awaitingBaseline = false
+    private var observedThreshold: Int?
+
     private static let isoFractional: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
         f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -108,11 +120,66 @@ final class TranscriptParser {
         return total / Double(windowMinutes)
     }
 
+    /// Where this session's model auto-compacts, if known — its own most-recent
+    /// observation, else any observation for the same model from another chat.
+    var compactThreshold: Int? {
+        observedThreshold ?? CompactThresholdStore.shared.threshold(for: model)
+    }
+
+    /// Raw context tokens added per minute since the last compaction (least-squares
+    /// slope), or nil without enough spread or when not currently filling (idle).
+    func contextFillPerMin(now: Date = Date()) -> Double? {
+        let pts = contextSamples.filter { $0.at <= now }
+        guard pts.count >= 2, let slope = Self.slope(pts.map { ($0.at.timeIntervalSince(pts[0].at) / 60, Double($0.tokens)) }),
+              pts.last!.at.timeIntervalSince(pts[0].at) >= 60 else { return nil }
+        return slope > 0 ? slope : nil
+    }
+
+    /// Latest working room per compaction cycle (threshold − most recent
+    /// post-compact baseline), if both are known.
+    var compactionRoom: Int? {
+        guard let t = compactThreshold, let b = postCompactBaselines.last?.tokens else { return nil }
+        return max(0, t - b)
+    }
+
+    /// Estimated compaction cycles of working room left — but ONLY when the
+    /// post-compact baseline is actually trending up toward the threshold (the
+    /// chat-degrades-into-thrash case). A flat or falling baseline (the healthy
+    /// norm, confirmed across real transcripts) returns nil: there's no genuine
+    /// limit to count down to, so inventing one would be dishonest.
+    var compactionCyclesLeft: Double? {
+        guard let t = compactThreshold, postCompactBaselines.count >= 3,
+              let slopePerCycle = Self.slope(postCompactBaselines.enumerated().map { (Double($0.offset), Double($0.element.tokens)) })
+        else { return nil }
+        // Require a materially rising baseline (> 2% of the threshold per cycle) so
+        // ordinary cycle-to-cycle noise doesn't manufacture a countdown.
+        guard slopePerCycle > Double(t) * 0.02 else { return nil }
+        let ceiling = Double(t) * 0.9   // thrash territory: < ~10% of the threshold left
+        let left = (ceiling - Double(postCompactBaselines.last!.tokens)) / slopePerCycle
+        return max(0, left)
+    }
+
+    /// Least-squares slope dy/dx for `(x, y)` points, or nil if degenerate.
+    private static func slope(_ pts: [(Double, Double)]) -> Double? {
+        let n = Double(pts.count)
+        guard n >= 2 else { return nil }
+        let sx = pts.reduce(0) { $0 + $1.0 }, sy = pts.reduce(0) { $0 + $1.1 }
+        let sxx = pts.reduce(0) { $0 + $1.0 * $1.0 }, sxy = pts.reduce(0) { $0 + $1.0 * $1.1 }
+        let denom = n * sxx - sx * sx
+        guard abs(denom) > 1e-9 else { return nil }
+        return (n * sxy - sx * sy) / denom
+    }
+
     /// `/status`-style detail derived from the transcript.
     var detail: SessionDetail {
         SessionDetail(model: model, ccVersion: ccVersion, gitBranch: gitBranch,
                       permissionMode: permissionMode, contextTokens: contextTokens,
-                      burnPerMin: recentEffPerMin(windowMinutes: BurnRateTracker.windowMinutes))
+                      burnPerMin: recentEffPerMin(windowMinutes: BurnRateTracker.windowMinutes),
+                      compactThreshold: compactThreshold,
+                      contextFillPerMin: contextFillPerMin(),
+                      compactionRoom: compactionRoom,
+                      compactionCyclesLeft: compactionCyclesLeft,
+                      autoCompactEnabled: ClaudeSettings.autoCompactEnabled())
     }
 
     /// State mapped into the app's five-state model.
@@ -176,6 +243,8 @@ final class TranscriptParser {
         customTitle = nil; aiTitle = nil; slug = nil
         model = nil; ccVersion = nil; gitBranch = nil; permissionMode = nil
         contextTokens = nil
+        contextSamples.removeAll(); postCompactBaselines.removeAll()
+        awaitingBaseline = false; observedThreshold = nil
     }
 
     // MARK: - Line dispatch
@@ -250,6 +319,20 @@ final class TranscriptParser {
                 let cutoff = ts.addingTimeInterval(-2 * 3600)
                 burnSamples.removeAll { $0.at < cutoff }
                 if burnSamples.count > 400 { burnSamples.removeFirst(burnSamples.count - 400) }
+
+                // Context-size samples for the fill rate / compaction ETA. The
+                // first sample after a compaction is this cycle's post-compact
+                // baseline (how full context starts) — tracked across cycles to
+                // detect a shrinking working room.
+                let ctx = cacheRead + cacheCreate + input
+                contextSamples.append((ts, ctx))
+                contextSamples.removeAll { $0.at < cutoff }
+                if contextSamples.count > 200 { contextSamples.removeFirst(contextSamples.count - 200) }
+                if awaitingBaseline {
+                    awaitingBaseline = false
+                    postCompactBaselines.append((ts, ctx))
+                    if postCompactBaselines.count > 10 { postCompactBaselines.removeFirst(postCompactBaselines.count - 10) }
+                }
             }
         }
 
@@ -364,6 +447,22 @@ final class TranscriptParser {
         switch dict["subtype"] as? String {
         case .some("compact_boundary"):
             compacting = true; state = .compacting; activity = "compacting"
+            // The real auto-compact threshold: the context size at which Code fired
+            // this compaction. Only "auto" trigger reflects the configured limit;
+            // a manual /compact can fire anywhere and must not be learned as the cap.
+            if let cm = dict["compactMetadata"] as? [String: Any],
+               cm["trigger"] as? String == "auto",
+               let pre = cm["preTokens"] as? Int, pre > 0 {
+                observedThreshold = pre
+                if let m = model {
+                    let at = (dict["timestamp"] as? String).flatMap(Self.parseDate) ?? Date()
+                    CompactThresholdStore.shared.record(model: m, preTokens: pre, at: at)
+                }
+            }
+            // A new cycle begins: the next assistant message is this cycle's
+            // post-compact baseline, and the fill history restarts (context dropped).
+            awaitingBaseline = true
+            contextSamples.removeAll()
         case .some("turn_duration"):
             // The orchestrator's turn ended. Sync agents cannot outlive it, so
             // dropping them is a safety net against a missed tool_result — but

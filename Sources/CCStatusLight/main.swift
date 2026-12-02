@@ -20,6 +20,13 @@ if let i = arguments.firstIndex(of: "--parse"), i + 1 < arguments.count {
         "gitBranch": d.gitBranch ?? "",
         "permissionMode": d.permissionMode ?? "",
         "contextTokens": d.contextTokens ?? 0,
+        "compactThreshold": d.compactThreshold ?? 0,
+        "contextPercent": d.contextPercent.map { Int(($0 * 100).rounded()) } ?? 0,
+        "contextFillPerMin": Int(d.contextFillPerMin ?? 0),
+        "etaToNextCompactSec": Int(d.etaToNextCompactSec ?? 0),
+        "compactionRoom": d.compactionRoom ?? 0,
+        "compactionCyclesLeft": ((d.compactionCyclesLeft ?? 0) * 10).rounded() / 10,
+        "autoCompactEnabled": d.autoCompactEnabled,
     ]
     if let data = try? JSONSerialization.data(withJSONObject: out,
                                               options: [.prettyPrinted, .sortedKeys]) {
@@ -254,7 +261,12 @@ if arguments.contains("--sessions") {
                 let share = totalBurn > 0 ? Int((b / totalBurn * 100).rounded()) : 0
                 burn = String(format: "  burn=%.0f/min (%d%%)", b, share)
             }
-            let line = "\(String(s.id.prefix(8)))  \(s.state.rawValue)/\(s.activity)  sub\(s.subagentCount)  live=\(s.live)  \(s.displayName)\(burn)\n"
+            var ctx = ""
+            if let p = s.detail?.contextPercent {
+                ctx = String(format: "  ctx=%d%%", Int((p * 100).rounded()))
+                if let eta = s.detail?.etaToNextCompactSec { ctx += String(format: " (compact ~%dm)", Int((eta / 60).rounded())) }
+            }
+            let line = "\(String(s.id.prefix(8)))  \(s.state.rawValue)/\(s.activity)  sub\(s.subagentCount)  live=\(s.live)  \(s.displayName)\(burn)\(ctx)\n"
             FileHandle.standardOutput.write(Data(line.utf8))
         }
         done = true

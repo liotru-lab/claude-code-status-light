@@ -1,14 +1,16 @@
 # Burn rate — design
 
 How CC Status Light turns the plan-usage numbers into *rate* and *projection*,
-and how it attributes burn across sessions. Two related features:
+and how it attributes burn across sessions. Three related features:
 
-1. **Account burn projection** (0.7.0, shipped) — "at the current pace, will the
-   session window run out before or after it resets?"
-2. **Per-chat burn index** (0.7.0, Stage A done; Stage B designed) — "which chat
-   is burning the pool hardest right now, and how much is off-list?"
+1. **Account burn projection** (0.7.0) — "at the current pace, will the session
+   window run out before or after it resets?"
+2. **Per-chat burn index** (0.7.0) — "which chat is burning the pool hardest right
+   now, and how much is off-list?"
+3. **Context vs. auto-compaction** (0.8.0) — "how full is this chat's context, how
+   soon is the next auto-compaction, and is this chat nearing its practical limit?"
 
-Both are **relative / diagnostic** signals. Neither is an absolute "% of plan per
+All are **relative / diagnostic** signals. None is an absolute "% of plan per
 chat" or a dollar cost — see *Honesty constraints* below for why that's not
 possible from the data we have.
 
@@ -133,6 +135,65 @@ desktop-free, so `k` is slightly high and the residual slightly low. The lower
 envelope minimizes this but can't eliminate it — hence the conservative framing.
 
 ---
+
+## Feature 3 — Context vs. auto-compaction (`CompactThreshold.swift`)
+
+"How full is this chat's context, and how close to an auto-compaction?" — plus,
+honestly, whether the chat is nearing the point where it becomes unusable.
+
+### The threshold is observed, never hardcoded
+
+Claude Code auto-compacts when the context window fills, but the trigger point is
+**not** a fixed constant: it's user-configurable (Code prompts to change it) and
+differs per model — across real transcripts we've seen the same account compact at
+~400k, ~790k and ~1,000,000. So we read the real value out of the transcript:
+every `compact_boundary` system line with `trigger: "auto"` carries
+`compactMetadata.preTokens`, the exact context size at which Code fired. That IS
+the threshold.
+
+`CompactThresholdStore` keeps the **most recent** `preTokens` per model (recency
+beats smoothing — the point is to track the current setting, not average over old
+ones), persisted to `compact-thresholds.json`. It's shared across sessions keyed
+by model, so a brand-new chat borrows the latest threshold seen for its model
+until it compacts once itself. A session's *own* most-recent observation always
+wins over the borrowed one. `preTokens` and our `contextTokens` (cache-read +
+cache-write + input of the last assistant message) are the same unit — verified at
+369,786 vs 371,209 on a real boundary — so the ratio is meaningful:
+```
+context %   = contextTokens / threshold
+```
+We also read Code's `autoCompactEnabled` (`~/.claude/settings.json`, **read-only**)
+to phrase it as "before auto-compact" vs "of the context window" when it's off.
+
+### Time to the next compaction
+
+`TranscriptParser` keeps a short ring of `(timestamp, contextTokens)` **since the
+last compaction** (reset at each boundary) and takes its least-squares slope → a
+raw context-fill rate (tokens/min). ETA = `(threshold − contextTokens) / fillRate`,
+shown only when actively filling (nil when idle, so a quiet session doesn't show a
+bogus countdown).
+
+### Compaction headroom — the honest "limit" signal
+
+There is **no fixed cap** on the number of compactions — real chats here have
+recompacted 13+ times, each cycle resetting context to a stable ~40–50k baseline
+with ~950k of room. So a flat "N compactions left" would be fiction. The genuine
+failure mode is different: if a chat's **post-compaction baseline** creeps up
+toward the threshold (an un-summarizable preserved segment), the working room per
+cycle shrinks until the chat thrashes — which is when you're forced to drop it.
+
+So we track the post-compact baseline (first `contextTokens` after each boundary)
+across the last several cycles. `compactionRoom = threshold − latestBaseline` is
+shown as *"~950k room/cycle · stable"*. Only when the baseline is **actually
+trending up** (least-squares slope > 2% of the threshold per cycle, ≥3 cycles) do
+we project *"⚠︎ room shrinking · ~N cycles left"* toward a ~90%-of-threshold
+thrash ceiling. Flat or falling baselines — the healthy norm — report *stable*
+with no countdown.
+
+Verify headlessly: `CCStatusLight --parse <transcript.jsonl>` (prints
+`compactThreshold`, `contextPercent`, `contextFillPerMin`, `etaToNextCompactSec`,
+`compactionRoom`, `compactionCyclesLeft`) and `--sessions` (prints `ctx=NN%
+(compact ~Nm)`).
 
 ## Honesty constraints (do not cross)
 

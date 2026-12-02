@@ -635,46 +635,52 @@ struct SessionRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            // State icon and chevron are outer siblings so they centre vertically
+            // across the whole row; the text block in the middle carries the two
+            // lines (name/status, then directory/vitals).
             HStack(spacing: 10) {
                 Image(systemName: session.state.symbolName)
                     .foregroundStyle(session.state.color)
                     .font(.system(size: 12))
 
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(session.displayName)
-                        .font(.body)
-                        .lineLimit(1)
-                    if let sub = subtitle {
-                        Text(sub)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                    // Top line: name (left) · (subagents) · status (right).
+                    HStack(spacing: 8) {
+                        Text(session.displayName)
+                            .font(.body)
                             .lineLimit(1)
-                            .truncationMode(.middle)
+
+                        Spacer(minLength: 8)
+
+                        if session.subagentCount > 0 {
+                            Label("\(session.subagentCount)", systemImage: "person.2.fill")
+                                .font(.caption2.weight(.medium))
+                                .foregroundStyle(.secondary)
+                                .labelStyle(.titleAndIcon)
+                                .help("\(session.subagentCount) subagent(s) running")
+                        }
+
+                        Text(statusLabel)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(session.state.color)
+                    }
+
+                    // Bottom line: directory (left) and the vitals (right) share one
+                    // baseline, so the numbers align with the path rather than float.
+                    if showBottomLine {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            if let sub = subtitle {
+                                Text(sub)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            Spacer(minLength: 8)
+                            vitalsLine
+                        }
                     }
                 }
-
-                Spacer()
-
-                if let share = shareOfActive, share > 0 {
-                    HStack(spacing: 2) {
-                        Image(systemName: "flame.fill").font(.system(size: 9))
-                        Text("\(Int((share * 100).rounded()))%").font(.caption2.weight(.medium))
-                    }
-                    .foregroundStyle(Self.burnTint(share))
-                    .help("Burning \(Int((share * 100).rounded()))% of recent activity across sessions")
-                }
-
-                if session.subagentCount > 0 {
-                    Label("\(session.subagentCount)", systemImage: "person.2.fill")
-                        .font(.caption2.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .labelStyle(.titleAndIcon)
-                        .help("\(session.subagentCount) subagent(s) running")
-                }
-
-                Text(statusLabel)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(session.state.color)
 
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
@@ -699,11 +705,64 @@ struct SessionRow: View {
         .opacity(session.state == .ended ? 0.6 : 1)
     }
 
+    /// Whether the second row (directory + vitals) has anything to show.
+    private var showBottomLine: Bool {
+        subtitle != nil || (shareOfActive ?? 0) > 0 || session.detail?.contextPercent != nil
+    }
+
+    /// The combined "vitals" line under the name: this chat's burn share (🔥) and
+    /// how full its context is toward auto-compact (gauge) — grouped so the heavy,
+    /// nearly-full session is obvious without expanding. Readout only.
+    @ViewBuilder private var vitalsLine: some View {
+        let share = shareOfActive ?? 0
+        let pct = session.detail?.contextPercent
+        if share > 0 || pct != nil {
+            HStack(spacing: 10) {
+                if share > 0 {
+                    HStack(spacing: 2) {
+                        Image(systemName: "flame.fill").font(.system(size: 8))
+                        Text("\(Int((share * 100).rounded()))%")
+                    }
+                    .foregroundStyle(Self.burnTint(share))
+                    .help("Burning \(Int((share * 100).rounded()))% of recent activity across sessions")
+                }
+                if let pct {
+                    HStack(spacing: 2) {
+                        Image(systemName: Self.contextIcon(pct)).font(.system(size: 9))
+                        Text("\(Int((pct * 100).rounded()))%")
+                    }
+                    .foregroundStyle(Self.contextTint(pct))
+                    .help(contextHelp)
+                }
+            }
+            .font(.system(size: 9, weight: .medium))
+        }
+    }
+
+    private var contextHelp: String {
+        guard let d = session.detail, let c = d.contextTokens else { return "" }
+        guard let t = d.compactThreshold else { return "Context ~\(SessionDetailView.fmt(c)) in use" }
+        let verb = d.autoCompactEnabled ? "before auto-compact" : "of the context window"
+        return "Context ~\(SessionDetailView.fmt(c)) of ~\(SessionDetailView.fmt(t)) \(verb)"
+    }
+
     /// Warm tint scaled by share so the heaviest burner reads hottest. A flame,
     /// not a warning — it signals intensity, not an error, so it stays distinct
     /// from the orange the usage burn-warning uses.
     static func burnTint(_ share: Double) -> Color {
         .orange.opacity(0.45 + 0.55 * min(1, share))
+    }
+
+    /// Calm until the context is genuinely close to the auto-compact point, then
+    /// orange — a nudge that a compaction is near, not an error.
+    static func contextTint(_ pct: Double) -> Color {
+        pct >= 0.85 ? .orange : .secondary
+    }
+
+    /// Two arrows squeezing toward a line — the *compaction* metaphor. The percent
+    /// and the orange tint carry the level, so the glyph just names what it is.
+    static func contextIcon(_ pct: Double) -> String {
+        "arrow.down.and.line.horizontal.and.arrow.up"
     }
 
     /// The status text on the right: a friendly activity phrase when working,
@@ -759,10 +818,42 @@ struct SessionDetailView: View {
             if let v = detail.ccVersion { field("Claude Code", v) }
             if let b = detail.gitBranch { field("Branch", Self.friendlyBranch(b)) }
             if let pm = detail.permissionMode { field("Mode", Self.friendlyMode(pm)) }
-            if let c = detail.contextTokens { field("Context", "~\(Self.fmt(c)) in use") }
+            if detail.contextTokens != nil { field("Context", Self.contextText(detail)) }
+            if let eta = detail.etaToNextCompactSec { field("Next compact", "~\(Self.durMin(eta))") }
+            if let room = detail.compactionRoom {
+                field("Compaction", Self.compactionText(detail, room: room),
+                      tint: detail.compactionCyclesLeft != nil ? .orange : .primary)
+            }
             if let burn = detail.burnPerMin, burn > 0 { field("Burn", Self.burnText(burn, share: shareOfActive)) }
         }
         .font(.caption)
+    }
+
+    /// "~124k / ~1.0M · 62%" when the auto-compact threshold is known, else the
+    /// plain "~124k in use". Notes when auto-compact is off (no threshold to near).
+    static func contextText(_ d: SessionDetail) -> String {
+        guard let c = d.contextTokens else { return "" }
+        guard let t = d.compactThreshold, let p = d.contextPercent else { return "~\(fmt(c)) in use" }
+        let suffix = d.autoCompactEnabled ? "" : "  · auto-compact off"
+        return "~\(fmt(c)) / ~\(fmt(t)) · \(Int((p * 100).rounded()))%\(suffix)"
+    }
+
+    /// Working room per compaction cycle, or a warning when that room is shrinking
+    /// toward the threshold across cycles (the chat approaching its practical limit).
+    static func compactionText(_ d: SessionDetail, room: Int) -> String {
+        if let cyc = d.compactionCyclesLeft {
+            let n = cyc < 1 ? "<1" : "\(Int(cyc.rounded()))"
+            return "⚠︎ room shrinking · ~\(n) cycle\(cyc.rounded() == 1 ? "" : "s") left"
+        }
+        return "~\(fmt(room)) room/cycle · stable"
+    }
+
+    /// Seconds → "18 min" / "1h20m".
+    static func durMin(_ sec: Double) -> String {
+        let m = max(0, Int((sec / 60).rounded()))
+        if m < 60 { return "\(m) min" }
+        let h = m / 60, r = m % 60
+        return r == 0 ? "\(h)h" : "\(h)h\(r)m"
     }
 
     /// "79% of active · ~4.2k/min" — a relative throughput index (weighted
@@ -775,13 +866,13 @@ struct SessionDetailView: View {
         return "\(Int((share * 100).rounded()))% of active · \(rate)"
     }
 
-    private func field(_ label: String, _ value: String) -> some View {
+    private func field(_ label: String, _ value: String, tint: Color = .primary) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(label)
                 .foregroundStyle(.secondary)
                 .frame(width: 80, alignment: .leading)
             Text(value)
-                .foregroundStyle(.primary)
+                .foregroundStyle(tint)
                 .textSelection(.enabled)
             Spacer(minLength: 0)
         }
