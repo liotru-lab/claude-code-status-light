@@ -38,28 +38,62 @@ def user_prompt(sec_ago, text="…"):
             "timestamp": iso(sec_ago), "uuid": str(uuid.uuid4()), "promptId": str(uuid.uuid4()),
             "message": {"role": "user", "content": text}}
 
+def boundary(sec_ago, pre, trigger="auto"):
+    """A synthetic auto-compaction. `pre` becomes the session's observed
+    auto-compact threshold (preTokens), which the app divides contextTokens by to
+    show the context-fill %. A later asst() line clears the 'compacting' state and
+    records the post-compact baseline."""
+    return {"type": "system", "subtype": "compact_boundary", "isMeta": False,
+            "timestamp": iso(sec_ago),
+            "compactMetadata": {"trigger": trigger, "preTokens": pre}}
+
 # name, cwd, branch, mode, [transcript lines], marker extra (waiting_since)
+#
+# Each session gets a synthetic auto-compaction (boundary) so it has an observed
+# threshold (200k here) → a deterministic context-fill %. `cr` on the *last* asst
+# sets the current context (ctx ≈ cr + 1204). Levels are spread for the shot, with
+# one near-full (orange). Recent asst (sec_ago < 30min) also drive the 🔥 burn chip;
+# old-only sessions (waiting/idle) show context but no chip.
 DEMOS = [
+    # Editing · high burn · ~92% context (orange, near auto-compact)
     ("Refactor auth module", "~/Projects/acme-web", "feature/oauth", "acceptEdits",
-     [asst(500, out=9000), asst(120, out=14000, stop="tool_use",
-           tools=[("Edit", "t1")], branch="feature/oauth", mode="acceptEdits")], None),
+     [asst(3000, out=5000, cr=120000),
+      boundary(2400, 200000),
+      asst(2200, out=2000, cr=42000),
+      asst(500, out=9000, cr=120000),
+      asst(120, out=14000, stop="tool_use", tools=[("Edit", "t1")],
+           cr=183000, branch="feature/oauth", mode="acceptEdits")], None),
 
+    # Running command · 2 subagents · mid burn · ~60% context
     ("Migrate to Postgres", "~/Projects/acme-api", "main", "default",
-     [asst(600, out=4000, stop="tool_use", tools=[("Agent", "a1"), ("Agent", "a2")]),
-      asst(90, out=6000, stop="tool_use", tools=[("Bash", "b1")])], None),
+     [boundary(2000, 200000),
+      asst(1800, out=1500, cr=45000),
+      asst(600, out=4000, stop="tool_use", tools=[("Agent", "a1"), ("Agent", "a2")], cr=90000),
+      asst(90, out=6000, stop="tool_use", tools=[("Bash", "b1")], cr=118000)], None),
 
+    # Thinking · low burn · ~28% context
     ("Generate release notes", "~/Projects/acme-cli", "main", "plan",
-     [asst(400, out=1500), user_prompt(60)], None),
+     [boundary(2000, 200000),
+      asst(1700, out=800, cr=30000),
+      asst(400, out=1500, cr=54000), user_prompt(60)], None),
 
+    # Attention / waiting · no chip (old burn) · ~75% context
     ("Review pull request", "~/Projects/acme-infra", "main", "default",
-     [asst(2400, out=2000, stop="tool_use",
-           tools=[("AskUserQuestion", "q1")])], 300),  # waiting; old burn → no chip
+     [boundary(3000, 200000),
+      asst(2800, out=1000, cr=50000),
+      asst(2400, out=2000, stop="tool_use", tools=[("AskUserQuestion", "q1")], cr=148000)], 300),
 
+    # Idle · ~20% context
     ("Fix flaky tests", "~/Projects/acme-ci", "main", "default",
-     [asst(5400, out=3000, stop="end_turn")], None),   # idle (old, no recent burn)
+     [boundary(6000, 200000),
+      asst(5800, out=1000, cr=20000),
+      asst(5400, out=3000, stop="end_turn", cr=38000)], None),
 
+    # Idle · ~45% context
     ("Update onboarding docs", "~/Projects/acme-docs", "main", "acceptEdits",
-     [asst(7200, out=2000, stop="end_turn")], None),   # idle
+     [boundary(8000, 200000),
+      asst(7600, out=1000, cr=40000),
+      asst(7200, out=2000, stop="end_turn", cr=89000)], None),
 ]
 
 def stage():
@@ -98,6 +132,10 @@ def restore():
     for f in os.listdir(STATE):
         if f.endswith(".json"): os.remove(f"{STATE}/{f}")
     shutil.rmtree(PROJ, ignore_errors=True)
+    # The demo writes a synthetic 200k threshold under the real model name; drop it
+    # so the app relearns real thresholds from real transcripts on the next scan.
+    thresh = f"{HOME}/Library/Application Support/CCStatusLight/compact-thresholds.json"
+    if os.path.exists(thresh): os.remove(thresh)
     if os.path.isdir(BACKUP):
         n = 0
         for f in os.listdir(BACKUP):

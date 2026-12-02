@@ -8,7 +8,7 @@ email (see the screenshot-privacy rule).
 
 | File | Shows | Staging? | Build |
 |---|---|---|---|
-| `docs/screenshot.png` | Main window: sessions in varied states + 🔥 burn chips | **Yes** (synthetic sessions) | any |
+| `docs/screenshot.png` | Main window: sessions in varied states + 🔥 burn chips + context-fill % | **Yes** (synthetic sessions) | any |
 | `docs/usage.png` | Plan-usage popover: session/weekly bars + burn line + off-list | No (real usage %s aren't sensitive) | **Debug** (for the off-list parenthetical) |
 | `docs/settings-usage.png` | Settings ▸ Usage tab (incl. the Burn-rate window picker) | No | any |
 | `docs/settings-sessions.png` | Settings ▸ Sessions | No | any |
@@ -50,12 +50,14 @@ open -a /Applications/CCStatusLight.app
    Run it yourself (`! python3 …`) and capture *while it's running*; glance that the
    list shows only the 6 `acme-*` fakes before each shot. (`stage` without a guard
    only holds if nothing else is active.) This backs up your real markers to
-   `state-realbackup/` and writes 6 synthetic sessions (states + chips):
-   - **Refactor auth module** — Editing, 🔥 ~51%
-   - **Migrate to Postgres** — Running command, 2-subagent badge, 🔥 ~30%
-   - **Generate release notes** — thinking, 🔥 ~9%
-   - **Review pull request** — Attention / "waiting for you" (no chip)
-   - **Fix flaky tests** / **Update onboarding docs** — Idle (no chip)
+   `state-realbackup/` and writes 6 synthetic sessions (states + 🔥 burn chips +
+   context-fill %, each with a synthetic auto-compaction giving a 200k threshold):
+   - **Refactor auth module** — Editing, 🔥 ~61%, **ctx 92%** (orange, near compact)
+   - **Migrate to Postgres** — Running command, 2-subagent badge, 🔥 ~30%, ctx 60%
+   - **Generate release notes** — thinking, 🔥 ~9%, ctx 28%
+   - **Review pull request** — Attention / "waiting for you" (no chip), ctx 75%
+   - **Fix flaky tests** — Idle, ctx 20%
+   - **Update onboarding docs** — Idle, ctx 45%
 
 2. **`docs/screenshot.png`** — capture the main window.
 

@@ -91,6 +91,32 @@ struct SessionDetail: Equatable {
     var contextTokens: Int?     // approx context window in use (last message)
     var burnPerMin: Double?     // relative burn index: weighted eff-tokens/min (recent)
 
+    // Context / auto-compaction readout. The threshold is the *observed* point
+    // where Code auto-compacts (never a hardcoded constant); the rest derive the
+    // proximity, the ETA to the next compaction, and whether this chat is nearing
+    // its practical compaction limit (working room per cycle shrinking). All
+    // readout-only — none of this tints the gauge or fires callbacks.
+    var compactThreshold: Int?        // observed auto-compact point for the model
+    var contextFillPerMin: Double?    // raw context tokens/min since last compaction
+    var compactionRoom: Int?          // working room per cycle (threshold − post-compact baseline)
+    var compactionCyclesLeft: Double? // cycles of room left — only when the baseline is creeping up
+    var autoCompactEnabled: Bool = true
+
+    /// Fraction of the auto-compact threshold the live context occupies (may slightly
+    /// exceed 1 right before a compaction), or nil until the threshold is known.
+    var contextPercent: Double? {
+        guard let t = compactThreshold, t > 0, let c = contextTokens else { return nil }
+        return Double(c) / Double(t)
+    }
+
+    /// Seconds until the next auto-compaction at the current fill rate, or nil if
+    /// auto-compact is off, we're not filling, or the threshold isn't known yet.
+    var etaToNextCompactSec: Double? {
+        guard autoCompactEnabled, let t = compactThreshold, let c = contextTokens,
+              let fill = contextFillPerMin, fill > 0, c < t else { return nil }
+        return Double(t - c) / fill * 60
+    }
+
     /// True when there's at least one field worth showing.
     var hasAny: Bool {
         model != nil || ccVersion != nil || gitBranch != nil

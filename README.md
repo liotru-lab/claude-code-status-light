@@ -5,7 +5,7 @@ doing — one row each, in a single window.
 
 Native Swift + SwiftUI (AppKit-managed window).
 
-![CC Status Light: six Claude Code sessions in one window with colour-coded states — three working (Editing, Running command with a 2-subagent badge, and Thinking), one needing Attention, and two Idle — each row showing the session name, working directory, and a 🔥 burn-share chip on the active ones, with a plan-usage gauge in the footer](docs/screenshot.png)
+![CC Status Light: six Claude Code sessions in one window with colour-coded states — three working (Editing, Running command with a 2-subagent badge, and Thinking), one needing Attention, and two Idle — each row showing the session name and working directory, with a 🔥 burn-share and a context-fill percentage on the active ones, and a plan-usage gauge in the footer](docs/screenshot.png)
 
 ## What it shows
 
@@ -43,9 +43,21 @@ moment it becomes active again.
 
 ![Settings ▸ Sessions — “Remove inactive sessions after” with Never / 1 hour / 4 hours / 1 day](docs/settings-sessions.png)
 
+Each active row also shows two live signals under the status: a 🔥 **burn share**
+(how hard this chat is working the shared pool) and a **context-fill percentage**
+toward Claude Code's auto-compact point — turning orange as a compaction nears.
+
 **Click a session** to expand its detail (and force a fresh re-parse) — model
-(e.g. Opus 4.8), Claude Code version, git branch, permission mode, and
-context-window tokens in use. The footer has an **account** button (👤) for who
+(e.g. Opus 4.8), Claude Code version, git branch, permission mode, and the
+**context** readout: how full the window is versus where Code will auto-compact
+(`~124k / ~1.0M · 62%`), roughly how soon the next compaction is at the current
+pace, and the working room per compaction cycle (with a warning if a long chat is
+nearing the point where it can no longer be compacted). The threshold is learned
+from the transcript, never hardcoded — see [`docs/burn-rate.md`](docs/burn-rate.md).
+
+![An expanded session row showing its detail: Model Opus 4.8, Branch feature/oauth, Mode Accept edits, Context ~184k / ~200k · 92%, Next compact ~4 min, Compaction ~157k room/cycle · stable, and Burn 63% of active · ~4.9k/min](docs/session-detail.png)
+
+The footer has an **account** button (👤) for who
 you're signed in as and lifetime usage (read from Claude Code's own files), an
 optional **usage gauge** for your plan's live session and weekly limits (see
 [Plan usage](#plan-usage-optional)), and a legend (?) for the states.
