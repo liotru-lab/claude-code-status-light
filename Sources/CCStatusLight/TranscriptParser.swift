@@ -71,6 +71,10 @@ final class TranscriptParser {
     private var postCompactBaselines: [(at: Date, tokens: Int)] = []
     private var awaitingBaseline = false
     private var observedThreshold: Int?
+    /// Largest context seen since the last boundary. A chat that reached N tokens
+    /// WITHOUT auto-compacting proves its real trigger is ≥ N, so this is a lower
+    /// bound on the threshold — used to correct a stale/borrowed value.
+    private var maxContextSinceBoundary: Int = 0
 
     private static let isoFractional: ISO8601DateFormatter = {
         let f = ISO8601DateFormatter()
@@ -122,8 +126,24 @@ final class TranscriptParser {
 
     /// Where this session's model auto-compacts, if known — its own most-recent
     /// observation, else any observation for the same model from another chat.
+    ///
+    /// Never report a value below the largest context this chat has reached without
+    /// compacting: that context is direct proof the real trigger is at least that
+    /// high, so a stale or borrowed value (e.g. learned from another chat, or from
+    /// before a Claude Code upgrade) is corrected by the chat's own evidence. This
+    /// keeps the readout ≤ 100% instead of a confusing "147%"; when the chat
+    /// actually compacts, its exact `preTokens` refines it.
     var compactThreshold: Int? {
-        observedThreshold ?? CompactThresholdStore.shared.threshold(for: model)
+        let base = observedThreshold ?? CompactThresholdStore.shared.threshold(for: model)
+        guard let b = base else { return nil }
+        return max(b, maxContextSinceBoundary)
+    }
+
+    /// True when the threshold is not this chat's own confirmed observation — it's
+    /// borrowed from another chat of the same model (the chat hasn't auto-compacted
+    /// yet), so the percentage is an estimate, not a measured limit.
+    var thresholdProvisional: Bool {
+        observedThreshold == nil && compactThreshold != nil
     }
 
     /// Raw context tokens added per minute since the last compaction (least-squares
@@ -176,6 +196,7 @@ final class TranscriptParser {
                       permissionMode: permissionMode, contextTokens: contextTokens,
                       burnPerMin: recentEffPerMin(windowMinutes: BurnRateTracker.windowMinutes),
                       compactThreshold: compactThreshold,
+                      thresholdProvisional: thresholdProvisional,
                       contextFillPerMin: contextFillPerMin(),
                       compactionRoom: compactionRoom,
                       compactionCyclesLeft: compactionCyclesLeft,
@@ -245,6 +266,7 @@ final class TranscriptParser {
         contextTokens = nil
         contextSamples.removeAll(); postCompactBaselines.removeAll()
         awaitingBaseline = false; observedThreshold = nil
+        maxContextSinceBoundary = 0
     }
 
     // MARK: - Line dispatch
@@ -307,6 +329,7 @@ final class TranscriptParser {
             // lines, and its billing source differs from the transcript), so only
             // this gauge is surfaced.
             contextTokens = cacheRead + cacheCreate + input
+            maxContextSinceBoundary = max(maxContextSinceBoundary, contextTokens ?? 0)
             // Weighted effective tokens → the relative burn index (a rate, not a
             // reconciled total). Keyed to the message timestamp so it can be made
             // into a recent per-minute rate; pruned to roughly the last 2h.
@@ -463,6 +486,7 @@ final class TranscriptParser {
             // post-compact baseline, and the fill history restarts (context dropped).
             awaitingBaseline = true
             contextSamples.removeAll()
+            maxContextSinceBoundary = 0
         case .some("turn_duration"):
             // The orchestrator's turn ended. Sync agents cannot outlive it, so
             // dropping them is a safety net against a missed tool_result — but

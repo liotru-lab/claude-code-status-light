@@ -21,6 +21,7 @@ if let i = arguments.firstIndex(of: "--parse"), i + 1 < arguments.count {
         "permissionMode": d.permissionMode ?? "",
         "contextTokens": d.contextTokens ?? 0,
         "compactThreshold": d.compactThreshold ?? 0,
+        "thresholdProvisional": d.thresholdProvisional,
         "contextPercent": d.contextPercent.map { Int(($0 * 100).rounded()) } ?? 0,
         "contextFillPerMin": Int(d.contextFillPerMin ?? 0),
         "etaToNextCompactSec": Int(d.etaToNextCompactSec ?? 0),

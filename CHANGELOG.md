@@ -4,6 +4,22 @@ All notable changes to CC Status Light. Format follows
 [Keep a Changelog](https://keepachangelog.com/); this project uses
 [semantic-ish versioning](https://semver.org/) (minor = features, patch = fixes).
 
+## [0.8.2] — 2026-12-03
+
+### Fixed
+- **Context % no longer reads a confusing ">100%" against a borrowed threshold.**
+  A chat that hasn't auto-compacted yet borrows the most recent auto-compact point
+  seen for its model from another chat. If that borrowed value is stale or just
+  lower than this chat's real limit (e.g. after a Claude Code upgrade, or a new
+  model like Opus 5.5 with little history), the context could sail past it — the
+  app showed things like *"147% · 0 room"*, implying the chat was badly overdue
+  when it was running along fine with auto-compact on. The threshold is now never
+  reported below the **largest context the chat has actually reached without
+  compacting** — direct proof the real trigger is at least that high — so the
+  readout stays ≤ 100%. A borrowed/estimated threshold is now marked **`est.`** in
+  the expanded Context line, and refines to the exact value the moment the chat
+  compacts once itself.
+
 ## [0.8.1] — 2026-12-03
 
 ### Fixed
