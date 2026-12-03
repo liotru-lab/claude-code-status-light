@@ -834,7 +834,13 @@ struct SessionDetailView: View {
     static func contextText(_ d: SessionDetail) -> String {
         guard let c = d.contextTokens else { return "" }
         guard let t = d.compactThreshold, let p = d.contextPercent else { return "~\(fmt(c)) in use" }
-        let suffix = d.autoCompactEnabled ? "" : "  · auto-compact off"
+        // "est." when the threshold is borrowed from another chat of the same model
+        // (this chat hasn't compacted yet) — the % is an estimate, and when the chat
+        // has already run past the borrowed value the threshold shown is its own
+        // demonstrated floor, not a measured limit.
+        var suffix = ""
+        if d.thresholdProvisional { suffix += " · est." }
+        if !d.autoCompactEnabled { suffix += " · auto-compact off" }
         return "~\(fmt(c)) / ~\(fmt(t)) · \(Int((p * 100).rounded()))%\(suffix)"
     }
 

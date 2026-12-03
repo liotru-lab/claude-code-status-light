@@ -97,13 +97,15 @@ struct SessionDetail: Equatable {
     // its practical compaction limit (working room per cycle shrinking). All
     // readout-only — none of this tints the gauge or fires callbacks.
     var compactThreshold: Int?        // observed auto-compact point for the model
+    var thresholdProvisional: Bool = false // threshold is borrowed/estimated, not this chat's own observation
     var contextFillPerMin: Double?    // raw context tokens/min since last compaction
     var compactionRoom: Int?          // working room per cycle (threshold − post-compact baseline)
     var compactionCyclesLeft: Double? // cycles of room left — only when the baseline is creeping up
     var autoCompactEnabled: Bool = true
 
-    /// Fraction of the auto-compact threshold the live context occupies (may slightly
-    /// exceed 1 right before a compaction), or nil until the threshold is known.
+    /// Fraction of the auto-compact threshold the live context occupies, or nil
+    /// until the threshold is known. Capped at ≤1 in practice because the threshold
+    /// is never reported below the largest context seen without a compaction.
     var contextPercent: Double? {
         guard let t = compactThreshold, t > 0, let c = contextTokens else { return nil }
         return Double(c) / Double(t)
