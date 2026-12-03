@@ -903,7 +903,11 @@ struct SessionDetailView: View {
     }
 
     static func friendlyBranch(_ b: String) -> String {
-        b == "HEAD" ? "detached HEAD" : b
+        // Git emits the literal "HEAD" both for a genuinely detached HEAD and
+        // when the session isn't rooted in a git repo (Claude Code's fallback
+        // string). The transcript can't tell the two apart, so don't assert
+        // "detached HEAD" — show a neutral placeholder instead.
+        b == "HEAD" ? "-" : b
     }
 
     static func friendlyMode(_ m: String) -> String {

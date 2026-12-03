@@ -4,6 +4,17 @@ All notable changes to CC Status Light. Format follows
 [Keep a Changelog](https://keepachangelog.com/); this project uses
 [semantic-ish versioning](https://semver.org/) (minor = features, patch = fixes).
 
+## [0.8.1] — 2026-12-03
+
+### Fixed
+- **Branch row no longer cries "detached HEAD".** Git writes the literal string
+  `HEAD` both for a genuinely detached HEAD *and* when a session isn't rooted in a
+  git repository (Claude Code's fallback — e.g. when launched from a parent folder
+  that sits outside the repo). The transcript carries only that string, so the two
+  are indistinguishable. The expanded detail used to assert *"detached HEAD"* in
+  both cases, falsely flagging a perfectly healthy checkout. It now shows a neutral
+  `-` for a `HEAD` value.
+
 ## [0.8.0] — 2026-12-02
 
 ### Added
