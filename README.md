@@ -66,17 +66,28 @@ optional **usage gauge** for your plan's live session and weekly limits (see
 
 Requires **macOS 15+**.
 
-**1. Get the app** — one line, installs to `/Applications`:
+**1. Get the app.** Any one of:
+
+*Homebrew* (recommended — handles upgrades):
+
+```sh
+brew install --cask liotru-lab/tap/cc-status-light
+```
+
+That one line taps [the cask](https://github.com/liotru-lab/homebrew-tap) and
+installs the notarized build; later, `brew upgrade --cask cc-status-light`. On
+Homebrew 7+ a third-party tap asks you to trust it once
+(`brew trust liotru-lab/tap`).
+
+*Or the install script* — downloads the latest notarized build and moves
+**CCStatusLight.app** into `/Applications`. Fetched with `curl` (not a browser),
+so it's not quarantined and opens with no Gatekeeper prompt:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/liotru-lab/claude-code-status-light/main/install.sh | bash
 ```
 
-It downloads the latest notarized build and moves **CCStatusLight.app** into
-`/Applications`. Because it's fetched with `curl` (not a browser) the app isn't
-quarantined, so it opens with no Gatekeeper prompt.
-
-Prefer to do it by hand? Grab the latest `CC Status Light *.zip` from
+*Or by hand* — grab the latest `CC Status Light *.zip` from
 [Releases](https://github.com/liotru-lab/claude-code-status-light/releases), unzip,
 and move `CCStatusLight.app` to `/Applications` yourself. (Or build it — see below.)
 
@@ -120,7 +131,9 @@ CODE_SIGNING_REQUIRED = YES
 ```
 
 Maintainers cut notarized releases with `./scripts/release.sh` — see
-[RELEASE.md](RELEASE.md).
+[RELEASE.md](RELEASE.md). It also bumps the Homebrew cask in
+[`liotru-lab/homebrew-tap`](https://github.com/liotru-lab/homebrew-tap) (skip with
+`SKIP_CASK=1`).
 
 ## How the hooks work
 
