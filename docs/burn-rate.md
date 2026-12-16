@@ -162,6 +162,20 @@ cache-write + input of the last assistant message) are the same unit — verifie
 ```
 context %   = contextTokens / threshold
 ```
+
+**Self-evidence corrects a stale borrow (0.8.2).** A borrowed threshold can be
+wrong for *this* chat — the other chat's auto-compact may be set lower, or the
+value predates a Claude Code upgrade or a new model (we saw Opus 5.5 inherit a
+week-old 259k while a live chat sailed to 380k+ with auto-compact on and no
+compaction). A chat that has reached *N* tokens **without** compacting is direct
+proof its real trigger is ≥ *N*, so the threshold is never reported below the
+largest context seen since the last boundary (`maxContextSinceBoundary`):
+`threshold = max(observed ?? borrowed, maxContextSinceBoundary)`. This keeps the
+readout ≤ 100% instead of a confusing "147% · 0 room", and the value snaps to the
+exact `preTokens` the moment the chat compacts once itself. While a chat leans on a
+borrowed/evidence-raised value (it hasn't compacted yet, `observedThreshold == nil`)
+the figure is flagged `thresholdProvisional` and shown with a trailing **`est.`**.
+
 We also read Code's `autoCompactEnabled` (`~/.claude/settings.json`, **read-only**)
 to phrase it as "before auto-compact" vs "of the context window" when it's off.
 
@@ -191,9 +205,9 @@ thrash ceiling. Flat or falling baselines — the healthy norm — report *stabl
 with no countdown.
 
 Verify headlessly: `CCStatusLight --parse <transcript.jsonl>` (prints
-`compactThreshold`, `contextPercent`, `contextFillPerMin`, `etaToNextCompactSec`,
-`compactionRoom`, `compactionCyclesLeft`) and `--sessions` (prints `ctx=NN%
-(compact ~Nm)`).
+`compactThreshold`, `thresholdProvisional`, `contextPercent`, `contextFillPerMin`,
+`etaToNextCompactSec`, `compactionRoom`, `compactionCyclesLeft`) and `--sessions`
+(prints `ctx=NN% (compact ~Nm)`).
 
 ## Honesty constraints (do not cross)
 
