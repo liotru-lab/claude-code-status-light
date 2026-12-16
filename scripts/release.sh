@@ -19,6 +19,8 @@
 #   GH_USER          gh account with rights on liotru-lab (default: liotru)
 #   REPO             GitHub repo (default: liotru-lab/claude-code-status-light)
 #   SKIP_RELEASE=1   build + notarize + staple, but don't create the GitHub Release
+#   SKIP_CASK=1      don't bump the Homebrew cask in the tap after releasing
+#   TAP_REMOTE       tap git remote (default: git@github-liotru:liotru-lab/homebrew-tap.git)
 
 set -euo pipefail
 
@@ -151,6 +153,34 @@ gh release create "$TAG" "$DIST" \
   --verify-tag \
   --notes-file "$NOTES_FILE"
 rm -f "$NOTES_FILE"
+
+# --- bump the Homebrew cask -------------------------------------------------
+# Point the tap's cask at this release so `brew upgrade` delivers it. Pure git
+# over the github-liotru SSH remote — no `gh`, no account switch. Best-effort:
+# a failure here never fails an already-published release.
+if [[ "${SKIP_CASK:-0}" != 1 ]]; then
+  step "Bumping Homebrew cask (liotru-lab/tap)"
+  TAP_REMOTE="${TAP_REMOTE:-git@github-liotru:liotru-lab/homebrew-tap.git}"
+  CASK_REL="Casks/cc-status-light.rb"
+  SHA256="$(shasum -a 256 "$DIST" | awk '{print $1}')"   # identical bytes to the uploaded asset
+  TAP_TMP="$(mktemp -d)"
+  if git clone --depth 1 -q "$TAP_REMOTE" "$TAP_TMP/tap" 2>/dev/null \
+     && [[ -f "$TAP_TMP/tap/$CASK_REL" ]]; then
+    sed -i '' -E "s/^  version \"[^\"]*\"/  version \"$VERSION\"/" "$TAP_TMP/tap/$CASK_REL"
+    sed -i '' -E "s/^  sha256 \"[^\"]*\"/  sha256 \"$SHA256\"/"   "$TAP_TMP/tap/$CASK_REL"
+    if git -C "$TAP_TMP/tap" diff --quiet; then
+      echo "cask already at $VERSION — nothing to bump"
+    else
+      git -C "$TAP_TMP/tap" commit -q -am "cc-status-light $VERSION" \
+        && git -C "$TAP_TMP/tap" push -q \
+        && echo "cask bumped → cc-status-light $VERSION ($SHA256)" \
+        || echo "release: cask commit/push failed (release is fine; bump the tap manually)" >&2
+    fi
+  else
+    echo "release: couldn't clone the tap ($TAP_REMOTE); skipping cask bump" >&2
+  fi
+  rm -rf "$TAP_TMP"
+fi
 
 step "Done"
 echo "Released $TAG → https://github.com/$REPO/releases/tag/$TAG"
