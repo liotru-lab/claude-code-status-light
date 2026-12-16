@@ -10,6 +10,13 @@ with `scripts/release.sh` — no CI, no stored secrets.
 That builds a Release `.app`, signs it with your **Developer ID Application**
 certificate, notarizes + staples it with Apple, zips it, tags the commit, and
 creates the GitHub Release (as the `liotru` gh account) with the zip attached.
+Finally it bumps the Homebrew cask in
+[`liotru-lab/homebrew-tap`](https://github.com/liotru-lab/homebrew-tap) (version +
+sha256) over the `github-liotru` SSH remote — no `gh`, no account switch — so
+`brew upgrade` delivers the release. That last step is best-effort: a push failure
+is reported but never fails an already-published release, so check the "Bumping
+Homebrew cask" line in the output (or bump the tap by hand). Skip it with
+`SKIP_CASK=1`.
 
 ## One-time setup
 
@@ -84,6 +91,8 @@ back to the install note alone and warns.
 | `GH_USER` | `liotru` | gh account with rights on the repo |
 | `REPO` | `liotru-lab/claude-code-status-light` | target repo |
 | `SKIP_RELEASE=1` | — | build + notarize + staple only, no GitHub Release |
+| `SKIP_CASK=1` | — | don't bump the Homebrew cask after releasing |
+| `TAP_REMOTE` | `git@github-liotru:liotru-lab/homebrew-tap.git` | tap git remote for the cask bump |
 
 ## Verifying a release
 

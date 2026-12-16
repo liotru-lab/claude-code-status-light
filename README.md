@@ -280,6 +280,16 @@ rm -rf "$HOME/Library/Application Support/CCStatusLight"     # state + staged sc
 rm -rf /Applications/CCStatusLight.app
 ```
 
+Installed with Homebrew? The last two lines are instead:
+
+```sh
+brew uninstall --zap --cask cc-status-light                 # app + its ~/Library state
+```
+
+`--zap` removes the app and its files under `~/Library`; it does **not** touch
+`~/.claude/settings.json`, so run `install-hooks.sh --uninstall` (or the app's
+**Uninstall Hooks…** menu) first if you enabled the hooks.
+
 That's everything.
 
 ## License
